@@ -833,6 +833,78 @@ def _map_registrieren(pal):
 
 
 # --------------------------------------------------------------------------
+# Freundliche Tageskulisse: Wiesen, Huegel, Baeume, Wolken, ferne Berge
+# --------------------------------------------------------------------------
+def _natur_registrieren(pal):
+    for key, farbe, rough in (("n_wiese", "#7CC85A", 0.9), ("n_wiese_hell", "#A6DE6A", 0.9),
+                              ("n_wiese_dunkel", "#4E9E4A", 0.9), ("n_stamm", "#7A4A28", 0.9),
+                              ("n_krone", "#5FB84A", 0.85), ("n_krone_hell", "#8ED05A", 0.85),
+                              ("n_fels", "#8A8FA8", 0.9), ("n_berg", "#8FB0DA", 0.9),
+                              ("n_schnee", "#F4F8FF", 0.7), ("n_weg", "#E8D2A0", 0.9),
+                              ("n_wasser", "#4FB8E8", 0.3), ("n_dach", "signal_orange", 0.6),
+                              ("n_wand", "#F2F5FA", 0.6)):
+        PALETTE[key] = pal.material(farbe, rough)
+        # Natur: Schatten nicht violett-dunkel, sondern nur leicht abgedunkelt
+        PALETTE[key]["schatten"] = tuple(c * 0.7 for c in PALETTE[key]["base"])
+    PALETTE["n_wolke"] = dict(base=(0.95, 0.96, 1.0), emission=1.1)
+
+    def huegel(kit, seed=0):
+        import random
+        rnd = random.Random(seed + 7)
+        r = rnd.uniform(25, 60)
+        h = rnd.uniform(6, 18)
+        mat = rnd.choice(["n_wiese", "n_wiese_hell", "n_wiese_dunkel"])
+        kit.cylinder(r, h * 0.55, (0, 0, h * 0.275), (0, 0, 1), mat, 10, 0, radius_oben=r * 0.75)
+        kit.cylinder(r * 0.75, h * 0.45, (0, 0, h * 0.55 + h * 0.225), (0, 0, 1), mat, 10, 0,
+                     radius_oben=r * 0.3)
+
+    def baum(kit, seed=0):
+        import random
+        rnd = random.Random(seed + 31)
+        h = rnd.uniform(4, 7)
+        kit.cylinder(0.35, h * 0.45, (0, 0, h * 0.225), (0, 0, 1), "n_stamm", 6, 0, radius_oben=0.25)
+        krone = rnd.choice(["n_krone", "n_krone_hell"])
+        if rnd.random() < 0.5:   # runder Laubbaum aus zwei Stufen
+            kit.cylinder(1.6, 1.4, (0, 0, h * 0.5 + 0.7), (0, 0, 1), krone, 8, 0.2, radius_oben=2.0)
+            kit.cylinder(2.0, 1.8, (0, 0, h * 0.5 + 2.3), (0, 0, 1), krone, 8, 0.2, radius_oben=0.8)
+        else:                    # Tanne
+            for i in range(3):
+                kit.cylinder(2.2 - i * 0.55, 1.8, (0, 0, h * 0.4 + i * 1.3 + 0.9), (0, 0, 1),
+                             "n_wiese_dunkel", 7, 0, radius_oben=0.2)
+
+    def berg_schnee(kit, seed=0):
+        import random
+        rnd = random.Random(seed + 77)
+        r = rnd.uniform(70, 120)
+        h = rnd.uniform(90, 160)
+        kit.cylinder(r, h, (0, 0, h / 2), (0, 0, 1), "n_berg", 7, 0, radius_oben=r * 0.06)
+        # Schneekappe minimal groesser als der Berg an dieser Hoehe, damit sie sichtbar aufliegt
+        kit.cylinder(r * 0.44, h * 0.42, (0, 0, h * 0.79), (0, 0, 1), "n_schnee", 7, 0,
+                     radius_oben=r * 0.065)
+
+    def wolke(kit, seed=0):
+        import random
+        rnd = random.Random(seed + 13)
+        for i in range(rnd.randint(4, 7)):
+            r = rnd.uniform(5, 10)
+            kit.cylinder(r, r * 0.9, (rnd.uniform(-12, 12), rnd.uniform(-4, 4), rnd.uniform(0, 4)),
+                         (0, 0, 1), "n_wolke", 8, 1.5, radius_oben=r * 0.6)
+
+    def haus(kit):
+        kit.box((6, 6, 4), (0, 0, 2), "n_wand", 0.2)
+        kit.box((7, 7, 2.5), (0, 0, 5.2), "n_dach", 0.3, oben_skalieren=0.35)
+        kit.cylinder(1.2, 3, (2, 2, 7.5), (0, 0, 1), "n_wand", 8, 0.1)
+        kit.cylinder(1.4, 0.6, (2, 2, 9.2), (0, 0, 1), "m_fenster_cyan", 8, 0)
+
+    for i in range(6):
+        OBJEKTE[f"huegel_{i}"] = (lambda kit, s=i: huegel(kit, s))
+        OBJEKTE[f"baum_{i}"] = (lambda kit, s=i: baum(kit, s))
+        OBJEKTE[f"bergschnee_{i}"] = (lambda kit, s=i: berg_schnee(kit, s))
+        OBJEKTE[f"wolke_{i}"] = (lambda kit, s=i: wolke(kit, s))
+    OBJEKTE["haus"] = haus
+
+
+# --------------------------------------------------------------------------
 # Standardkiste in Farbkombinationen der Crated-Palette (palette.py)
 # --------------------------------------------------------------------------
 TRUEMMER_TEILE = []
@@ -864,6 +936,7 @@ def _farbkisten_registrieren():
     _platzhalter_registrieren(pal)
     _spezial_registrieren(pal)
     _map_registrieren(pal)
+    _natur_registrieren(pal)
 
 
 # --------------------------------------------------------------------------

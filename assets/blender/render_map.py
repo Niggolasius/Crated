@@ -1,5 +1,5 @@
 """Stimmungsbild der Aussen-Map (kein Spielcode): schwebende Arena ueber einer
-Sci-Fi-Stadt, Frachtschiff wirft Kisten ab, Figur mit Baseballschlaeger.
+weiten Wiesenlandschaft mit Schneebergen, Frachtschiff wirft Kisten ab, Figur mit Baseballschlaeger.
 
     blender -b -P render_map.py -- --render map.png [--nur-schiff]
 """
@@ -60,6 +60,37 @@ def planet(ort, radius, farbe, ring=False):
         r.data.materials.append(leucht_material("Ring", "#FFD8A8", 0.8))
 
 
+def einfach_material(name, farbe, rough=0.9):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    bsdf = m.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Base Color"].default_value = (*pal.lin(farbe), 1)
+    bsdf.inputs["Roughness"].default_value = rough
+    return m
+
+
+def flaeche(ort, groesse, farbe):
+    bpy.ops.mesh.primitive_circle_add(vertices=32, radius=groesse, fill_type='NGON', location=ort)
+    bpy.context.active_object.data.materials.append(einfach_material("Wiese", farbe))
+
+
+def see(ort, radius):
+    bpy.ops.mesh.primitive_circle_add(vertices=14, radius=radius, fill_type='NGON', location=ort)
+    ob = bpy.context.active_object
+    ob.scale = (1.4, 1.0, 1.0)
+    ob.data.materials.append(einfach_material("See", "#4FB8E8", 0.15))
+
+
+def plateau(boden):
+    """Felssaeule unter der Arena mit Graskante oben."""
+    h = -0.35 - boden
+    bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=34, radius2=23, depth=h,
+                                    location=(0, 0, boden + h / 2))
+    bpy.context.active_object.data.materials.append(einfach_material("Fels", "#B89A78"))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=23.6, depth=1.2, location=(0, 0, -0.9))
+    bpy.context.active_object.data.materials.append(einfach_material("Gras", "#7CC85A"))
+
+
 def himmel():
     welt = bpy.context.scene.world or bpy.data.worlds.new("World")
     bpy.context.scene.world = welt
@@ -73,10 +104,10 @@ def himmel():
     nt.links.new(tc.outputs["Generated"], sep.inputs[0])
     ramp = nt.nodes.new('ShaderNodeValToRGB')
     els = ramp.color_ramp.elements
-    els[0].position, els[0].color = 0.50, (*pal.lin("#FFB27A"), 1)   # Horizont warm
-    els[1].position, els[1].color = 0.78, (*pal.lin("#1E2A5A"), 1)   # Zenit tiefblau
-    mitte = els.new(0.60)
-    mitte.color = (*pal.lin("#B06AC8"), 1)                            # violetter Uebergang
+    els[0].position, els[0].color = 0.50, (*pal.lin("#EAF7FF"), 1)   # Horizont hell, dunstig
+    els[1].position, els[1].color = 0.80, (*pal.lin("#3F8FE0"), 1)   # Zenit kraeftig blau
+    mitte = els.new(0.58)
+    mitte.color = (*pal.lin("#9FD4F6"), 1)
     nt.links.new(sep.outputs["Z"], ramp.inputs[0])
     nt.links.new(ramp.outputs[0], bg.inputs["Color"])
     bg.inputs["Strength"].default_value = 1.0
@@ -129,8 +160,8 @@ def main():
         instanz(quelle("kiste_regenbogen"), (-6.5, -1.0, 0), gier=-0.3)
 
         # Figur mit Schlaeger
-        instanz(quelle("figur_platzhalter"), (0.5, -13.5, 0), gier=math.radians(160))
-        instanz(quelle("baseballschlaeger"), (1.1, -13.2, 0.9), gier=math.radians(160),
+        instanz(quelle("figur_platzhalter"), (0.5, -11.5, 0), gier=math.radians(160))
+        instanz(quelle("baseballschlaeger"), (1.1, -11.2, 0.9), gier=math.radians(160),
                 kipp=(math.radians(-60), math.radians(10)))
 
         # Frachtschiff ueber der Arena, Kisten fallen aus dem Bauch
@@ -139,27 +170,46 @@ def main():
             instanz(kiste, (2 + rnd.uniform(-2, 2), 6 + rnd.uniform(-3, 3), 14.5 - i * 1.5),
                     gier=rnd.uniform(0, 6), kipp=(rnd.uniform(-0.5, 0.5), rnd.uniform(-0.5, 0.5)))
 
-        # Kulisse: Stadt unter und um die schwebende Arena, Berge, Kuppeln
-        tuerme = [quelle(f"turm_{i}") for i in range(6)]
-        for i in range(70):
+        # Kulisse: Arena auf einem Felsplateau, darunter weite Wiesenlandschaft
+        BODEN = -22.0
+        plateau(BODEN)
+        flaeche((0, 0, BODEN), 1600, "#6CBF4E")
+        see((-150, 230, BODEN + 0.15), 90)
+        huegel = [quelle(f"huegel_{i}") for i in range(6)]
+        for i in range(34):
             phi = rnd.uniform(0, 2 * math.pi)
-            r = rnd.uniform(70, 190)
-            instanz(rnd.choice(tuerme), (math.cos(phi) * r, math.sin(phi) * r, rnd.uniform(-55, -30)),
-                    gier=rnd.uniform(0, 6), skala=rnd.uniform(0.8, 1.5))
-        kup = quelle("kuppel")
-        for i in range(6):
+            r = rnd.uniform(70, 330)
+            p = (math.cos(phi) * r, math.sin(phi) * r)
+            if math.hypot(p[0] + 150, p[1] - 230) < 120:
+                continue
+            instanz(rnd.choice(huegel), (*p, BODEN - 1), gier=rnd.uniform(0, 6),
+                    skala=rnd.uniform(0.8, 1.6))
+        baeume = [quelle(f"baum_{i}") for i in range(6)]
+        for i in range(420):
             phi = rnd.uniform(0, 2 * math.pi)
-            r = rnd.uniform(60, 110)
-            instanz(kup, (math.cos(phi) * r, math.sin(phi) * r, rnd.uniform(-25, -10)), skala=rnd.uniform(1, 2))
-        berge = [quelle(f"berg_{i}") for i in range(6)]
-        for i in range(16):
-            phi = 2 * math.pi * i / 16 + rnd.uniform(-0.1, 0.1)
-            r = rnd.uniform(300, 380)
-            instanz(rnd.choice(berge), (math.cos(phi) * r, math.sin(phi) * r, -60), skala=rnd.uniform(1.0, 1.8))
-        planet((-260, 520, 230), 70, "#E07AA0", ring=True)
-        planet((300, 600, 120), 30, "#7FD0E8")
+            r = rnd.uniform(32, 260)
+            p = (math.cos(phi) * r, math.sin(phi) * r)
+            if math.hypot(p[0] + 150, p[1] - 230) < 95:
+                continue
+            instanz(rnd.choice(baeume), (*p, BODEN), gier=rnd.uniform(0, 6),
+                    skala=rnd.uniform(0.9, 1.6))
+        haus = quelle("haus")
+        for (x, y) in ((60, 120), (72, 128), (55, 140), (-60, 95), (130, 60), (-40, 170)):
+            instanz(haus, (x, y, BODEN), gier=rnd.uniform(0, 6))
+        schnee = [quelle(f"bergschnee_{i}") for i in range(6)]
+        for i in range(22):
+            phi = 2 * math.pi * i / 22 + rnd.uniform(-0.08, 0.08)
+            r = rnd.uniform(850, 1100)
+            instanz(rnd.choice(schnee), (math.cos(phi) * r, math.sin(phi) * r, BODEN - 5),
+                    gier=rnd.uniform(0, 6), skala=rnd.uniform(1.3, 2.2))
+        wolken = [quelle(f"wolke_{i}") for i in range(6)]
+        for i in range(26):
+            phi = rnd.uniform(0, 2 * math.pi)
+            r = rnd.uniform(120, 600)
+            instanz(rnd.choice(wolken), (math.cos(phi) * r, math.sin(phi) * r, rnd.uniform(40, 120)),
+                    gier=rnd.uniform(0, 6), skala=rnd.uniform(1.0, 2.5))
 
-        cam_ort, cam_ziel, linse = Vector((-2.5, -19, 4.2)), Vector((1.5, 4, 9.0)), 22
+        cam_ort, cam_ziel, linse = Vector((-3, -26, 7.5)), Vector((1.5, 6, 5.5)), 22
 
     himmel()
     sc = bpy.context.scene
@@ -168,11 +218,11 @@ def main():
     cam.location = cam_ort
     cam.rotation_euler = (cam_ziel - cam_ort).to_track_quat('-Z', 'Y').to_euler()
     cam.data.lens = linse
-    cam.data.clip_end = 2000
+    cam.data.clip_end = 5000
     sc.camera = cam
     sonne = bpy.data.objects.new("Sonne", bpy.data.lights.new("Sonne", 'SUN'))
     sonne.data.energy = 4.0
-    sonne.data.color = (1.0, 0.82, 0.62)
+    sonne.data.color = (1.0, 0.96, 0.88)
     sonne.rotation_euler = (math.radians(58), math.radians(8), math.radians(-40))
     sc.collection.objects.link(sonne)
 
