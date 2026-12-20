@@ -656,6 +656,77 @@ def _platzhalter_registrieren(pal):
 
 
 # --------------------------------------------------------------------------
+# Kistenregen-Prototyp: Spezialkisten und Baseballschlaeger
+# --------------------------------------------------------------------------
+def _spezial_registrieren(pal):
+    weiss, blau = "#F2F5FA", "#2F6BFF"
+    PALETTE["s_weiss"] = pal.material(weiss, 0.5)
+    PALETTE["s_blau"] = pal.material(blau, 0.6, planken=True)
+    PALETTE["s_blau"]["planken"] = pal.lin("#1A3A9A")
+    PALETTE["s_blau_dunkel"] = pal.material("#1C2F7A", 0.6)
+    PALETTE["s_glow"] = dict(base=pal.lin("#9FE8FF"), emission=5.0)
+    PALETTE["r_bunt"] = dict(pal.material("#FF3FA0", 0.6, planken=True), regenbogen=True)
+    PALETTE["r_bunt"]["planken"] = (0.04, 0.02, 0.06)
+    PALETTE["r_bunt"]["hell"] = (0.9, 0.9, 0.9)
+    PALETTE["r_bunt"]["schatten"] = (0.12, 0.06, 0.2)
+    PALETTE["r_gold"] = pal.material("gold", 0.35)
+    PALETTE["r_gold"]["schatten"] = tuple(c * 0.6 for c in PALETTE["r_gold"]["base"])
+    PALETTE["r_weiss"] = pal.material(weiss, 0.5)
+
+    def kiste_weissblau(kit):
+        B, H = _kisten_grundform(kit, rahmen="s_weiss", seite="s_blau", deckel="s_blau_dunkel",
+                                 ecken="s_weiss")
+        # leuchtender Stern-Ersatz: Raute auf jeder Seite + Deckel
+        for (ox, oy), n in _seiten(B):
+            nv = Vector(n)
+            kit.cylinder(0.16, 0.03, Vector((ox, oy, H * 0.5)) + nv * 0.012, nv, "s_weiss", 4, 0.01,
+                         oben=(0, 0, 1))
+            kit.cylinder(0.10, 0.03, Vector((ox, oy, H * 0.5)) + nv * 0.025, nv, "s_glow", 4, 0,
+                         oben=(0, 0, 1))
+        kit.cylinder(0.20, 0.03, (0, 0, H + 0.01), (0, 0, 1), "s_weiss", 4, 0.01)
+        kit.cylinder(0.13, 0.03, (0, 0, H + 0.025), (0, 0, 1), "s_glow", 4, 0)
+
+    def kiste_regenbogen(kit):
+        # 2 x 2 x 2 normale Kisten gross; Rahmen gold, Planken regenbogenbunt
+        B, H = _kisten_grundform(kit, rahmen="r_gold", seite="r_bunt", deckel="r_weiss",
+                                 ecken="r_weiss")
+        for (ox, oy), n in _seiten(B):
+            nv = Vector(n)
+            kit.cylinder(0.20, 0.03, Vector((ox, oy, H * 0.5)) + nv * 0.012, nv, "r_gold", 8, 0.012)
+            kit.cylinder(0.12, 0.04, Vector((ox, oy, H * 0.5)) + nv * 0.03, nv, "r_weiss", 8, 0.01)
+        kit.cylinder(0.24, 0.04, (0, 0, H + 0.015), (0, 0, 1), "r_gold", 8, 0.012)
+        kit.cylinder(0.15, 0.05, (0, 0, H + 0.035), (0, 0, 1), "r_weiss", 8, 0.01)
+        for v in kit.bm.verts:
+            v.co.x *= 2.0
+            v.co.y *= 2.0
+            v.co.z *= 2.0
+
+    OBJEKTE["kiste_weissblau"] = kiste_weissblau
+    OBJEKTE["kiste_regenbogen"] = kiste_regenbogen
+
+    # Baseballschlaeger: 2,1 m lang (Figur 1,8 m) -> bewusst uebertrieben
+    PALETTE["b_holz"] = pal.material("#E8B070", 0.55)
+    PALETTE["b_holz"]["schatten"] = pal.lin("#A86A30")
+    PALETTE["b_griff"] = pal.material("#22242E", 0.8)
+    PALETTE["b_rot"] = pal.material("warnrot", 0.6)
+
+    def baseballschlaeger(kit):
+        # Profil von unten (Knauf) nach oben (Schlagflaeche): (Hoehe, Radius)
+        profil = [(0.00, 0.10), (0.06, 0.10), (0.09, 0.06), (0.50, 0.066), (0.80, 0.10),
+                  (1.20, 0.18), (1.65, 0.23), (2.00, 0.235), (2.12, 0.19)]
+        for (z0, r0), (z1, r1) in zip(profil, profil[1:]):
+            mat = "b_griff" if z1 <= 0.50 else "b_holz"
+            kit.cylinder(r0, z1 - z0, (0, 0, (z0 + z1) / 2), (0, 0, 1), mat, 8, 0.0, radius_oben=r1)
+        kit.cylinder(0.105, 0.03, (0, 0, 0.0), (0, 0, 1), "b_rot", 8, 0.01)        # Knaufring
+        for z in (0.15, 0.34):                                                   # Tape-Streifen
+            kit.cylinder(0.07, 0.035, (0, 0, z), (0, 0, 1), "b_rot", 8, 0.0)
+        kit.cylinder(0.215, 0.07, (0, 0, 1.45), (0, 0, 1), "b_rot", 8, 0.012)    # Zierring
+        kit.cylinder(0.18, 0.03, (0, 0, 2.125), (0, 0, 1), "b_holz", 8, 0.012)   # Kappe
+
+    OBJEKTE["baseballschlaeger"] = baseballschlaeger
+
+
+# --------------------------------------------------------------------------
 # Standardkiste in Farbkombinationen der Crated-Palette (palette.py)
 # --------------------------------------------------------------------------
 TRUEMMER_TEILE = []
@@ -685,6 +756,7 @@ def _farbkisten_registrieren():
     _pickups_registrieren(pal)
     _raum_registrieren(pal)
     _platzhalter_registrieren(pal)
+    _spezial_registrieren(pal)
 
 
 # --------------------------------------------------------------------------
@@ -764,7 +836,7 @@ def _math(nt, op, a, b=None):
     return n.outputs[0]
 
 
-def _planken(nt, obj_co, base, fuge):
+def _planken(nt, obj_co, base, fuge, regenbogen=False):
     """Diagonale Planken auf allen Seitenflaechen, ohne UVs:
     u = x*|Ny| + y*|Nx| (Flaechenrichtung), Diagonale d = u + z."""
     geo = nt.nodes.new('ShaderNodeNewGeometry')
@@ -782,6 +854,13 @@ def _planken(nt, obj_co, base, fuge):
     nt.links.new(_math(nt, 'FLOOR', d), wn.inputs["W"])
     var = _math(nt, 'MULTIPLY', wn.outputs["Value"], 0.35)
     plank = _mix(nt, var, base, tuple(c * 0.72 for c in base))
+    if regenbogen:   # jede Planke eine eigene, satte Regenbogenfarbe
+        hsv = nt.nodes.new('ShaderNodeCombineColor')
+        hsv.mode = 'HSV'
+        nt.links.new(_math(nt, 'FRACT', _math(nt, 'MULTIPLY', _math(nt, 'FLOOR', d), 0.137)), hsv.inputs[0])
+        hsv.inputs[1].default_value = 1.0
+        hsv.inputs[2].default_value = 1.0
+        plank = hsv.outputs[0]
     # gemalte Maserung: gestreckte Noise entlang der Planke
     mas_vec = nt.nodes.new('ShaderNodeCombineXYZ')
     nt.links.new(d, mas_vec.inputs["X"])
@@ -832,7 +911,7 @@ def material_anlegen(name, p):
     # 1b) Diagonale Holzplanken (handgemalter Look: dunkle Fugen, Farbe je Planke)
     if "planken" in p:
         farbe = _planken(nt, obj_co, farbe if not isinstance(farbe, tuple) else p["base"],
-                         p["planken"])
+                         p["planken"], p.get("regenbogen", False))
 
     # 2) Fake-AO: weicher, grossflaechiger Verlauf unten dunkel -> oben hell
     sep = nt.nodes.new('ShaderNodeSeparateXYZ')
