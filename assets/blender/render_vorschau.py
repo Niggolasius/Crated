@@ -1,0 +1,69 @@
+"""Rendert mehrere Objekte aus ps2_cartoon_industrie.py nebeneinander.
+
+    blender -b -P render_vorschau.py -- --objekte holzkiste,kiste_gold --render out.png
+    (oder: python render_vorschau.py ... mit pip-Paket "bpy")
+"""
+import importlib.util
+import math
+import os
+import sys
+
+import bpy
+from mathutils import Vector
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location("ps2", os.path.join(HIER, "ps2_cartoon_industrie.py"))
+ps2 = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ps2)
+
+
+def objekt_bauen(typ, ort, grad=0.0):
+    kit = ps2.Kit()
+    ps2.OBJEKTE[typ](kit)
+    import bmesh
+    bmesh.ops.remove_doubles(kit.bm, verts=kit.bm.verts, dist=1e-5)
+    me = bpy.data.meshes.new(ps2.PREFIX + typ)
+    kit.bm.to_mesh(me)
+    kit.bm.free()
+    for name in kit.materialien:
+        me.materials.append(ps2.material_anlegen(name, ps2.PALETTE[name]))
+    ob = bpy.data.objects.new(ps2.PREFIX + typ, me)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.location = ort
+    ob.rotation_euler = (0, 0, math.radians(grad))
+    tris = sum(len(p.vertices) - 2 for p in me.polygons)
+    print(f"[PS2] {typ}: {len(me.vertices)} Vertices, {tris} Dreiecke, "
+          f"{len(me.materials)} Materialien")
+    return ob
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    typen = argv[argv.index("--objekte") + 1].split(",")
+    abstand = float(argv[argv.index("--abstand") + 1]) if "--abstand" in argv else 1.5
+    for ob in list(bpy.data.objects):
+        bpy.data.objects.remove(ob, do_unlink=True)
+    n = len(typen)
+    for i, t in enumerate(typen):
+        objekt_bauen(t, ((i - (n - 1) / 2) * abstand, 0, 0), grad=-12)
+    ps2.vorschau_szene(None)
+    # Reihe frontal statt diagonal zeigen
+    cam = bpy.data.objects[ps2.PREFIX + "Kamera"]
+    ziel = bpy.data.objects[ps2.PREFIX + "Kamera_Ziel"].location
+    breite = n * abstand
+    cam.location = ziel + Vector((-0.12, -1.0, 0.6)).normalized() * (breite * 1.1 + 1.6)
+    cam.data.lens = 45
+    sc = bpy.context.scene
+    sc.render.engine = 'CYCLES'
+    sc.cycles.samples = 48
+    sc.cycles.device = 'CPU'
+    sc.render.resolution_x, sc.render.resolution_y = 1600, 900
+    sc.view_settings.view_transform = 'Standard'
+    if "--render" in argv:
+        sc.render.filepath = argv[argv.index("--render") + 1]
+        bpy.ops.render.render(write_still=True)
+    if "--save" in argv:
+        bpy.ops.wm.save_as_mainfile(filepath=argv[argv.index("--save") + 1])
+
+
+main()
