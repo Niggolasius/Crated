@@ -551,6 +551,60 @@ def _pickups_registrieren(pal):
 
 
 # --------------------------------------------------------------------------
+# Raum-Module (Raster 2 m; Kiste = 1 m). Boden-Oberkante z=0, Wand steht
+# auf z=0 und zeigt mit der Front nach -Y.
+# --------------------------------------------------------------------------
+RASTER = 2.0
+WAND_HOEHE = 6.0
+
+
+def _raum_registrieren(pal):
+    for key, farbe, rough in (("r_boden_rahmen", "dunkelstahl", 0.7), ("r_boden", "stahl", 0.65),
+                              ("r_wand_rahmen", "nachtblau", 0.7), ("r_wand", "marineblau", 0.7),
+                              ("r_akzent", "signal_orange", 0.6), ("r_saeule", "dunkelstahl", 0.6)):
+        PALETTE[key] = pal.material(farbe, rough)
+    PALETTE["r_licht"] = dict(base=pal.lin(pal.PALETTE_HEX["himmel_cyan"]),
+                              emission=4.0)
+
+    def boden_platte(kit, warnrand=False):
+        R = RASTER
+        kit.panel_box((R, R, 0.16), (0, 0, -0.08), "r_boden_rahmen", fase=0.03,
+                      oben=(0.10, 0.025, "r_boden"))
+        # Mittelfuge als flache Rille in beide Richtungen
+        kit.box((R - 0.24, 0.05, 0.01), (0, 0, -0.02), "vertiefung", 0)
+        kit.box((0.05, R - 0.24, 0.01), (0, 0, -0.02), "vertiefung", 0)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                kit.screw((sx * (R / 2 - 0.05), sy * (R / 2 - 0.05), 0.0), (0, 0, 1), 0.03)
+        if warnrand:
+            kit.box((R - 0.02, 0.22, 0.02), (0, -R / 2 + 0.16, 0.0), "warnstreifen", 0.008)
+
+    def wand_panel(kit):
+        R, H, T = RASTER, WAND_HOEHE, 0.3
+        kit.panel_box((R, T, H), (0, T / 2, H / 2), "r_wand_rahmen", fase=0.04,
+                      seiten=(0.14, 0.04, "r_wand"))
+        # Sockel, Akzentband, Lueftung oben
+        kit.box((R + 0.02, T + 0.12, 0.35), (0, T / 2 - 0.04, 0.175), "r_saeule", 0.04)
+        kit.box((R + 0.02, T + 0.08, 0.20), (0, T / 2 - 0.02, 1.4), "r_saeule", 0.03)
+        kit.box((R + 0.02, T + 0.10, 0.07), (0, T / 2 - 0.03, 1.4), "r_akzent", 0.015)
+        kit.vent((0, 0.0, H * 0.75), 1.1, 0.5, (0, -1, 0), schlitze=4)
+
+    def wand_saeule(kit):
+        H = WAND_HOEHE
+        kit.box((0.5, 0.5, H), (0, 0, H / 2), "r_saeule", 0.05)
+        kit.box((0.62, 0.62, 0.3), (0, 0, 0.15), "r_wand_rahmen", 0.05)
+        kit.box((0.62, 0.62, 0.25), (0, 0, H - 0.125), "r_wand_rahmen", 0.05)
+        kit.box((0.54, 0.54, 0.06), (0, 0, 1.4), "r_akzent", 0.015)
+        kit.box((0.53, 0.08, 1.6), (0, 0, H * 0.62), "r_licht", 0.0)
+        kit.box((0.08, 0.53, 1.6), (0, 0, H * 0.62), "r_licht", 0.0)
+
+    OBJEKTE["boden_platte"] = boden_platte
+    OBJEKTE["boden_warnrand"] = lambda kit: boden_platte(kit, warnrand=True)
+    OBJEKTE["wand_panel"] = wand_panel
+    OBJEKTE["wand_saeule"] = wand_saeule
+
+
+# --------------------------------------------------------------------------
 # Standardkiste in Farbkombinationen der Crated-Palette (palette.py)
 # --------------------------------------------------------------------------
 TRUEMMER_TEILE = []
@@ -578,6 +632,7 @@ def _farbkisten_registrieren():
         OBJEKTE[f"kiste_{name}"] = bauen
         TRUEMMER_TEILE[:] = _truemmer_registrieren(name)
     _pickups_registrieren(pal)
+    _raum_registrieren(pal)
 
 
 # --------------------------------------------------------------------------

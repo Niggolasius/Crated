@@ -96,12 +96,39 @@ def main():
                     math.sin(th))).normalized()
         instanz(teile[t], zentrum + d * r,
                 tuple(rnd.uniform(0, 2 * math.pi) for _ in range(3)))
+    # Silber (Muenzen) und Gold (Kristalle) springen heraus
+    muenze = mesh_objekt("pickup_silber_muenze")
+    kristall = mesh_objekt("pickup_gold_kristall")
+    muenze.hide_render = kristall.hide_render = True
+    for i in range(14):
+        q = kristall if i % 5 == 0 else muenze
+        phi = rnd.uniform(math.pi * 1.1, math.pi * 1.9)
+        r = rnd.uniform(0.6, 2.2)
+        p = zentrum + Vector((math.cos(phi) * r, math.sin(phi) * r * 0.8, rnd.uniform(-0.2, 1.4)))
+        p.z = max(p.z, 0.15)
+        instanz(q, p, (rnd.uniform(-0.5, 0.5), 0, rnd.uniform(0, math.pi)), 1.5)
     # eine intakte Kiste daneben als Massstab
     instanz(kiste, (2.6, 0.2, 0), (0, 0, math.radians(-15)))
 
-    # Raum: Boden + Rueckwand
-    flaeche("Boden", (30, 30), (0, 0, 0), (0, 0, 0), "#5A5E86")
-    flaeche("Wand", (30, 12), (0, 4.2, 6), (math.radians(90), 0, 0), "#2F4C8C")
+    # Raum aus Modulen: Bodenplatten (2 m), Rueckwand mit Saeulen, Warnrand vor der Wand
+    R = ps2.RASTER
+    platte = mesh_objekt("boden_platte")
+    warn = mesh_objekt("boden_warnrand")
+    wand = mesh_objekt("wand_panel")
+    saeule = mesh_objekt("wand_saeule")
+    for ob in (platte, warn, wand, saeule):
+        ob.hide_render = True
+    for ix in range(-6, 6):
+        for iy in range(-5, 2):
+            x, y = (ix + 0.5) * R, (iy + 0.5) * R
+            instanz(warn if iy == 0 else platte, (x, y, 0), (0, 0, math.pi if iy == 0 else 0))
+    for ix in range(-6, 6):
+        instanz(wand, ((ix + 0.5) * R, 4.0, 0))
+        if ix % 3 == 0:
+            instanz(saeule, (ix * R, 3.85, 0))
+    # Seitenwand links
+    for iy in range(-5, 2):
+        instanz(wand, (-12.0, (iy + 0.5) * R, 0), (0, 0, math.radians(-90)))
 
     sc = bpy.context.scene
     cam = bpy.data.objects.new(ps2.PREFIX + "Kamera", bpy.data.cameras.new("Kamera"))
