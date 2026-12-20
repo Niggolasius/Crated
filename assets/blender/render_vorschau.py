@@ -73,7 +73,8 @@ def main():
     cam = bpy.data.objects[ps2.PREFIX + "Kamera"]
     ziel = bpy.data.objects[ps2.PREFIX + "Kamera_Ziel"].location
     breite = n * abstand
-    cam.location = ziel + Vector((-0.12, -1.0, 0.6)).normalized() * (breite * 1.1 + 1.6)
+    zoom = float(argv[argv.index("--zoom") + 1]) if "--zoom" in argv else 1.0
+    cam.location = ziel + Vector((-0.12, -1.0, 0.6)).normalized() * (breite * 1.1 + 1.6) / zoom
     cam.data.lens = 45
     if "--licht" in argv and argv[argv.index("--licht") + 1] == "crated":
         crated_licht()

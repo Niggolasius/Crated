@@ -517,6 +517,40 @@ OBJEKTE = {
 
 
 # --------------------------------------------------------------------------
+# Pickups: Silber und Gold (klein, klare Silhouette, aufrecht schwebend)
+# --------------------------------------------------------------------------
+def _pickups_registrieren(pal):
+    for metall, hexw, dunkel in (("silber", "silber", "stahl"), ("gold", "gold", "signal_orange")):
+        # Pickups sind klein und schweben: Fake-AO-Verlauf fast aus, Glanz hoch
+        for key, farbe, rough in ((f"p_{metall}", hexw, 0.25), (f"p_{metall}_dunkel", dunkel, 0.35)):
+            m = pal.material(farbe, rough)
+            m["schatten"] = tuple(c * 0.75 for c in m["base"])
+            m["hell"] = tuple(min(1.0, c * 1.6 + 0.05) for c in m["base"])
+            m["metal"] = 0.35
+            PALETTE[key] = m
+
+        def muenze(kit, mt=metall):
+            # dicke Achteck-Muenze mit vertieftem Ring und erhabenem Kern
+            kit.cylinder(0.13, 0.05, (0, 0, 0), (0, 1, 0), f"p_{mt}", 8, 0.015, oben=(0, 0, 1))
+            for sy in (-1, 1):
+                kit.cylinder(0.085, 0.01, (0, sy * 0.025, 0), (0, sy, 0), f"p_{mt}_dunkel", 8, 0)
+                kit.cylinder(0.06, 0.02, (0, sy * 0.03, 0), (0, sy, 0), f"p_{mt}", 8, 0.008)
+
+        def kristall(kit, mt=metall):
+            # Doppelpyramide, 6 Facetten
+            kit.cylinder(0.10, 0.12, (0, 0, 0.06), (0, 0, 1), f"p_{mt}", 6, 0, radius_oben=0.0)
+            kit.cylinder(0.10, 0.12, (0, 0, -0.06), (0, 0, -1), f"p_{mt}_dunkel", 6, 0,
+                         radius_oben=0.0)
+
+        def barren(kit, mt=metall):
+            kit.box((0.24, 0.12, 0.08), (0, 0, 0), f"p_{mt}", 0.02, oben_skalieren=0.72)
+
+        OBJEKTE[f"pickup_{metall}_muenze"] = muenze
+        OBJEKTE[f"pickup_{metall}_kristall"] = kristall
+        OBJEKTE[f"pickup_{metall}_barren"] = barren
+
+
+# --------------------------------------------------------------------------
 # Standardkiste in Farbkombinationen der Crated-Palette (palette.py)
 # --------------------------------------------------------------------------
 TRUEMMER_TEILE = []
@@ -543,6 +577,7 @@ def _farbkisten_registrieren():
             kit.warp(H, verjuengung=-KISTE_OBEN_BREITER, bauch=0.0, schraeg=0.0)
         OBJEKTE[f"kiste_{name}"] = bauen
         TRUEMMER_TEILE[:] = _truemmer_registrieren(name)
+    _pickups_registrieren(pal)
 
 
 # --------------------------------------------------------------------------
