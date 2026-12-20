@@ -104,13 +104,13 @@ def himmel():
     nt.links.new(tc.outputs["Generated"], sep.inputs[0])
     ramp = nt.nodes.new('ShaderNodeValToRGB')
     els = ramp.color_ramp.elements
-    els[0].position, els[0].color = 0.50, (*pal.lin("#EAF7FF"), 1)   # Horizont hell, dunstig
-    els[1].position, els[1].color = 0.80, (*pal.lin("#3F8FE0"), 1)   # Zenit kraeftig blau
-    mitte = els.new(0.58)
-    mitte.color = (*pal.lin("#9FD4F6"), 1)
+    els[0].position, els[0].color = 0.0, (*pal.lin("#B4E2FF"), 1)   # Horizont hell
+    els[1].position, els[1].color = 0.5, (*pal.lin("#2A7AEA"), 1)   # Zenit kraeftig blau
+    mitte = els.new(0.12)
+    mitte.color = (*pal.lin("#6CBAF8"), 1)
     nt.links.new(sep.outputs["Z"], ramp.inputs[0])
     nt.links.new(ramp.outputs[0], bg.inputs["Color"])
-    bg.inputs["Strength"].default_value = 1.0
+    bg.inputs["Strength"].default_value = 1.25
     nt.links.new(bg.outputs[0], out.inputs[0])
 
 
@@ -173,14 +173,14 @@ def main():
         # Kulisse: Arena auf einem Felsplateau, darunter weite Wiesenlandschaft
         BODEN = -22.0
         plateau(BODEN)
-        flaeche((0, 0, BODEN), 1600, "#6CBF4E")
+        flaeche((0, 0, BODEN), 3000, "#6CBF4E")
         see((-150, 230, BODEN + 0.15), 90)
         huegel = [quelle(f"huegel_{i}") for i in range(6)]
         for i in range(34):
             phi = rnd.uniform(0, 2 * math.pi)
             r = rnd.uniform(70, 330)
             p = (math.cos(phi) * r, math.sin(phi) * r)
-            if math.hypot(p[0] + 150, p[1] - 230) < 120:
+            if math.hypot(p[0] + 150, p[1] - 230) < 120 or p[1] < -200:
                 continue
             instanz(rnd.choice(huegel), (*p, BODEN - 1), gier=rnd.uniform(0, 6),
                     skala=rnd.uniform(0.8, 1.6))
@@ -196,20 +196,82 @@ def main():
         haus = quelle("haus")
         for (x, y) in ((60, 120), (72, 128), (55, 140), (-60, 95), (130, 60), (-40, 170)):
             instanz(haus, (x, y, BODEN), gier=rnd.uniform(0, 6))
+        # Schneeberge in Gruppen mit breiten Taelern -> Blick in die Ferne frei
         schnee = [quelle(f"bergschnee_{i}") for i in range(6)]
-        for i in range(22):
-            phi = 2 * math.pi * i / 22 + rnd.uniform(-0.08, 0.08)
-            r = rnd.uniform(850, 1100)
-            instanz(rnd.choice(schnee), (math.cos(phi) * r, math.sin(phi) * r, BODEN - 5),
-                    gier=rnd.uniform(0, 6), skala=rnd.uniform(1.3, 2.2))
-        wolken = [quelle(f"wolke_{i}") for i in range(6)]
-        for i in range(26):
-            phi = rnd.uniform(0, 2 * math.pi)
-            r = rnd.uniform(120, 600)
-            instanz(rnd.choice(wolken), (math.cos(phi) * r, math.sin(phi) * r, rnd.uniform(40, 120)),
-                    gier=rnd.uniform(0, 6), skala=rnd.uniform(1.0, 2.5))
+        for gruppe in (35, 75, 118, 160, 205, 335):
+            for k in range(rnd.randint(2, 4)):
+                phi = math.radians(gruppe + rnd.uniform(-9, 9))
+                r = rnd.uniform(800, 1050)
+                instanz(rnd.choice(schnee), (math.cos(phi) * r, math.sin(phi) * r, BODEN - 5),
+                        gier=rnd.uniform(0, 6), skala=rnd.uniform(1.0, 1.9))
+        # Ferne Landschaft hinter den Bergen: gestufte Tafelberge, gruene Ebenen
+        tafel = [quelle(f"tafelberg_{i}") for i in range(4)]
+        for i in range(30):
+            phi = rnd.uniform(math.radians(10), math.radians(200))
+            r = rnd.uniform(1700, 2800)
+            instanz(rnd.choice(tafel), (math.cos(phi) * r, math.sin(phi) * r, BODEN - 5),
+                    gier=rnd.uniform(0, 6), skala=rnd.uniform(1.1, 1.8))
+        # Schwebende Inseln mit Wasserfaellen
+        inseln = [quelle(f"insel_{i}") for i in range(4)]
+        for i in range(11):
+            phi = rnd.uniform(math.radians(15), math.radians(190))
+            r = rnd.uniform(350, 1300)
+            instanz(rnd.choice(inseln), (math.cos(phi) * r, math.sin(phi) * r,
+                                         rnd.uniform(70, 110) + r * rnd.uniform(0.08, 0.16)),
+                    gier=rnd.uniform(0, 6), skala=rnd.uniform(0.6, 1.3))
 
-        cam_ort, cam_ziel, linse = Vector((-3, -26, 7.5)), Vector((1.5, 6, 5.5)), 22
+        # Metropolis auf der Gegenseite (-Y): helle Tuerme, Roehrenbruecken
+        STADT = Vector((40, -560, BODEN))
+        flaeche((STADT.x, STADT.y, BODEN + 0.2), 330, "#E6E0D2")
+        tuerme = [quelle(f"stadt_turm_{i}") for i in range(8)]
+        bruecke = quelle("stadt_bruecke")
+        orte = []
+        for i in range(120):
+            for _ in range(20):
+                w, d = rnd.uniform(0, 2 * math.pi), math.sqrt(rnd.random()) * 310
+                p = Vector((STADT.x + math.cos(w) * d, STADT.y + math.sin(w) * d, BODEN))
+                if all((p - q).length > 30 for q in orte):
+                    break
+            else:
+                continue
+            orte.append(p)
+            groesse = rnd.uniform(0.7, 1.3) + (1 - d / 310) * rnd.uniform(0.3, 1.2)
+            if rnd.random() < 0.07:
+                groesse *= 2.2     # Wahrzeichen
+            instanz(rnd.choice(tuerme), p, gier=rnd.uniform(0, 6), skala=groesse)
+        for p in orte:
+            for q in orte:
+                if p.x < q.x and 30 < (p - q).length < 50 and rnd.random() < 0.35:
+                    m = (p + q) / 2
+                    ob = instanz(bruecke, (m.x, m.y, BODEN + rnd.uniform(25, 55)),
+                                 gier=math.atan2(q.y - p.y, q.x - p.x))
+                    ob.scale = ((p - q).length / 40, 1, 1)
+
+        # Verkehr: Gleiter in Bahnen um die Stadt, ueber dem Land, nahe der Arena
+        gleiter = [quelle(f"gleiter_{i}") for i in range(5)]
+        def flug(ort, richtung, skala=1.0):
+            gier = math.atan2(richtung[1], richtung[0]) + math.pi / 2
+            instanz(rnd.choice(gleiter), ort, gier=gier,
+                    kipp=(0, rnd.uniform(-0.3, 0.3)), skala=skala)
+        for bahn in range(7):
+            rb, zb = rnd.uniform(120, 340), BODEN + rnd.uniform(40, 160)
+            richt = rnd.choice((-1, 1))
+            for k in range(rnd.randint(12, 22)):
+                w = rnd.uniform(0, 2 * math.pi)
+                p = (STADT.x + math.cos(w) * rb, STADT.y + math.sin(w) * rb, zb + rnd.uniform(-3, 3))
+                flug(p, (-math.sin(w) * richt, math.cos(w) * richt), skala=rnd.uniform(1.2, 1.8))
+        for k in range(60):     # Fernverkehr ueber der Landschaft
+            w = rnd.uniform(0, 2 * math.pi)
+            r = rnd.uniform(60, 700)
+            p = (math.cos(w) * r, math.sin(w) * r, rnd.uniform(15, 140))
+            flug(p, (rnd.uniform(-1, 1), rnd.uniform(-1, 1)), skala=rnd.uniform(1.0, 1.6))
+        for (ort, gier) in (((-120, 380, 80), 40), ((260, 240, 110), -70), ((-300, -260, 95), 120)):
+            instanz(schiff, ort, gier=math.radians(gier), skala=2.0)
+
+        if "--blick-stadt" in argv:
+            cam_ort, cam_ziel, linse = Vector((-5, 3, 13)), Vector((40, -560, 15)), 22
+        else:
+            cam_ort, cam_ziel, linse = Vector((-3, -26, 7.5)), Vector((1.5, 6, 5.5)), 22
 
     himmel()
     sc = bpy.context.scene
@@ -218,11 +280,11 @@ def main():
     cam.location = cam_ort
     cam.rotation_euler = (cam_ziel - cam_ort).to_track_quat('-Z', 'Y').to_euler()
     cam.data.lens = linse
-    cam.data.clip_end = 5000
+    cam.data.clip_end = 8000
     sc.camera = cam
     sonne = bpy.data.objects.new("Sonne", bpy.data.lights.new("Sonne", 'SUN'))
-    sonne.data.energy = 4.0
-    sonne.data.color = (1.0, 0.96, 0.88)
+    sonne.data.energy = 5.0
+    sonne.data.color = (1.0, 0.97, 0.9)
     sonne.rotation_euler = (math.radians(58), math.radians(8), math.radians(-40))
     sc.collection.objects.link(sonne)
 
@@ -231,6 +293,7 @@ def main():
     sc.cycles.device = 'CPU'
     sc.render.resolution_x, sc.render.resolution_y = 1600, 900
     sc.view_settings.view_transform = 'Standard'
+    sc.view_settings.exposure = 0.1
     if "--render" in argv:
         sc.render.filepath = argv[argv.index("--render") + 1]
         bpy.ops.render.render(write_still=True)

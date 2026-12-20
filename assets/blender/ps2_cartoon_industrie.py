@@ -836,7 +836,7 @@ def _map_registrieren(pal):
 # Freundliche Tageskulisse: Wiesen, Huegel, Baeume, Wolken, ferne Berge
 # --------------------------------------------------------------------------
 def _natur_registrieren(pal):
-    for key, farbe, rough in (("n_wiese", "#7CC85A", 0.9), ("n_wiese_hell", "#A6DE6A", 0.9),
+    for key, farbe, rough in (("n_wiese", "#6FD04A", 0.9), ("n_wiese_hell", "#9BE85A", 0.9),
                               ("n_wiese_dunkel", "#4E9E4A", 0.9), ("n_stamm", "#7A4A28", 0.9),
                               ("n_krone", "#5FB84A", 0.85), ("n_krone_hell", "#8ED05A", 0.85),
                               ("n_fels", "#8A8FA8", 0.9), ("n_berg", "#8FB0DA", 0.9),
@@ -905,6 +905,139 @@ def _natur_registrieren(pal):
 
 
 # --------------------------------------------------------------------------
+# Belebte Welt: helle R&C-artige Stadt, Gleiter, schwebende Inseln
+# --------------------------------------------------------------------------
+def _welt_registrieren(pal):
+    for key, farbe, rough in (("w_weiss", "#F2F4F8", 0.5), ("w_creme", "#F6E6C8", 0.6),
+                              ("w_orange", "signal_orange", 0.5), ("w_gelb", "goldgelb", 0.5),
+                              ("w_petrol", "petrol", 0.5), ("w_blau", "#3F7FD8", 0.5),
+                              ("w_glas", "#79B9DA", 0.1), ("w_glas_dunkel", "#2F78B0", 0.15),
+                              ("w_fels", "#C08A5A", 0.9), ("w_fels_dunkel", "#8E6040", 0.9),
+                              ("t_fels", "#D99A68", 0.9), ("t_band", "#E8C090", 0.9),
+                              ("t_gras", "#7CCB5A", 0.9), ("w_grau", "#C9D6E6", 0.5),
+                              ("w_wasser", "#9FE4FF", 0.2), ("w_metall", "stahl", 0.4)):
+        PALETTE[key] = pal.material(farbe, rough)
+        PALETTE[key]["schatten"] = tuple(c * 0.72 for c in PALETTE[key]["base"])
+    PALETTE["w_licht"] = dict(base=pal.lin("#9FF0FF"), emission=4.0)
+    PALETTE["w_duese"] = dict(base=pal.lin("#FFB040"), emission=10.0)
+
+    def stadt_turm(kit, seed=0):
+        """Heller Metropolis-Turm: runde Segmente, Glasbaender, Ringe, Antenne/Schale."""
+        import random
+        rnd = random.Random(seed * 17 + 5)
+        akzent = rnd.choice(["w_orange", "w_orange", "w_petrol", "w_gelb"])
+        koerper = rnd.choice(["w_weiss", "w_creme", "w_grau"])
+        r = rnd.uniform(6, 11)
+        z = 0.0
+        stufen = rnd.randint(2, 3)
+        rund = rnd.random() < 0.7
+        for i in range(stufen):
+            sh = rnd.uniform(14, 34)
+            if rund:
+                kit.cylinder(r, sh, (0, 0, z + sh / 2), (0, 0, 1), koerper, 12, 0.3,
+                             radius_oben=r * rnd.uniform(0.85, 1.0))
+                # eine grosse Glasfassade pro Stufe statt vieler Streifen
+                kit.cylinder(r * 1.02, sh * 0.42, (0, 0, z + sh * 0.55), (0, 0, 1), "w_glas", 12, 0)
+                if rnd.random() < 0.5:
+                    kit.cylinder(r * 1.12, 1.0, (0, 0, z + sh * 0.5), (0, 0, 1), koerper, 12, 0.2)
+                kit.cylinder(r * 1.25, 1.2, (0, 0, z + sh), (0, 0, 1), akzent, 12, 0.3)
+            else:
+                kit.box((r * 1.7, r * 1.7, sh), (0, 0, z + sh / 2), koerper, 0.4,
+                        oben_skalieren=0.9)
+                kit.box((r * 1.0, r * 1.74, sh * 0.6), (0, 0, z + sh * 0.5), "w_glas", 0.1)
+                kit.box((r * 1.74, r * 1.0, sh * 0.6), (0, 0, z + sh * 0.5), "w_glas", 0.1)
+                kit.box((r * 2.0, r * 2.0, 1.2), (0, 0, z + sh), akzent, 0.3)
+            z += sh + 0.6
+            r *= rnd.uniform(0.68, 0.85)
+        dach = rnd.random()
+        if dach < 0.5:       # Kuppel
+            kit.cylinder(r * 1.4, r * 0.9, (0, 0, z + r * 0.45), (0, 0, 1), "w_glas", 12, 0,
+                         radius_oben=r * 0.5)
+        elif dach < 0.92:    # Landeschale / Disc
+            kit.cylinder(0.8, 4, (0, 0, z + 2), (0, 0, 1), "w_metall", 8, 0)
+            kit.cylinder(r * 2.2, 1.0, (0, 0, z + 4.5), (0, 0, 1), akzent, 14, 0.3,
+                         radius_oben=r * 1.6)
+            kit.cylinder(r * 1.5, 0.3, (0, 0, z + 5.1), (0, 0, 1), "w_licht", 14, 0)
+        else:                # Spitze mit Antenne
+            kit.cylinder(r, r * 2.2, (0, 0, z + r * 1.1), (0, 0, 1), akzent, 8, 0,
+                         radius_oben=0.4)
+            kit.cylinder(0.3, 8, (0, 0, z + r * 2.2 + 4), (0, 0, 1), "w_metall", 6, 0)
+            kit.box((1.0, 1.0, 1.0), (0, 0, z + r * 2.2 + 8.2), "m_rot", 0)
+
+    def stadt_bruecke(kit):
+        """Roehrenbruecke zwischen Tuermen, 40 m lang entlang X."""
+        kit.cylinder(2.2, 40, (0, 0, 0), (1, 0, 0), "w_weiss", 10, 0.2)
+        kit.cylinder(2.25, 40, (0, 0, 0.4), (1, 0, 0), "w_glas", 10, 0, radius_oben=2.25)
+        for x in (-16, 0, 16):
+            kit.cylinder(2.6, 1.2, (x, 0, 0), (1, 0, 0), "w_orange", 10, 0.1)
+
+    def gleiter(kit, seed=0):
+        """Kleiner Verkehrsgleiter, ~7 m, Front -Y, leuchtende Duesen."""
+        import random
+        rnd = random.Random(seed + 300)
+        farbe = ["w_orange", "w_gelb", "w_petrol", "w_blau", "w_weiss"][seed % 5]
+        kit.box((2.6, 6.0, 1.3), (0, 0, 0), farbe, 0.4, oben_skalieren=0.7)
+        kit.box((1.8, 2.2, 0.8), (0, -1.0, 0.9), "w_glas", 0.3, oben_skalieren=0.6)
+        kit.box((2.0, 1.6, 1.0), (0, -3.3, -0.1), farbe, 0.4, oben_skalieren=0.6)
+        for sx in (-1, 1):
+            kit.box((2.2, 2.6, 0.3), (sx * 2.2, 0.8, -0.1), "w_weiss", 0.1, oben_skalieren=0.9)
+            kit.cylinder(0.6, 2.4, (sx * 1.6, 2.4, 0), (0, 1, 0), "w_metall", 8, 0.05)
+            kit.cylinder(0.45, 0.3, (sx * 1.6, 3.65, 0), (0, 1, 0), "w_duese", 8, 0)
+        if rnd.random() < 0.5:
+            kit.box((0.3, 1.4, 1.2), (0, 2.4, 1.0), "w_weiss", 0.1, oben_skalieren=0.5)
+
+    def insel(kit, seed=0):
+        """Schwebende Insel: Felskegel nach unten, Wiese oben, Baeume, evtl. Wasserfall."""
+        import random
+        rnd = random.Random(seed + 500)
+        r = rnd.uniform(18, 40)
+        t = r * rnd.uniform(0.7, 1.0)
+        kit.cylinder(r * 0.98, t * 0.45, (0, 0, -t * 0.225), (0, 0, 1), "w_fels", 9, 0,
+                     radius_oben=r * 0.98)
+        kit.cylinder(r * 0.12, t * 0.55, (0, 0, -t * 0.45 - t * 0.275), (0, 0, 1), "w_fels_dunkel",
+                     9, 0, radius_oben=r * 0.98)
+        kit.cylinder(r, 1.6, (0, 0, 0.8), (0, 0, 1), "n_wiese", 9, 0.3, radius_oben=r * 0.95)
+        for i in range(rnd.randint(5, 12)):
+            w = rnd.uniform(0, 6.28)
+            d = rnd.uniform(0, r * 0.75)
+            x, y = math.cos(w) * d, math.sin(w) * d
+            h = rnd.uniform(4, 7)
+            kit.cylinder(0.4, h * 0.5, (x, y, 1.6 + h * 0.25), (0, 0, 1), "n_stamm", 6, 0)
+            kit.cylinder(2.0, 2.4, (x, y, 1.6 + h * 0.5 + 1.2), (0, 0, 1),
+                         rnd.choice(["n_krone", "n_krone_hell"]), 8, 0.2, radius_oben=0.6)
+        if rnd.random() < 0.6:
+            w = rnd.uniform(0, 6.28)
+            x, y = math.cos(w) * r * 0.97, math.sin(w) * r * 0.97
+            kit.box((5, 0.8, 1.0), (x, y, 1.2), "w_wasser", 0.1,
+                    rot=Matrix.Rotation(w + math.pi / 2, 3, 'Z'))
+            kit.box((4.2, 0.8, t * 1.4), (x * 1.02, y * 1.02, -t * 0.7), "w_wasser", 0.1,
+                    rot=Matrix.Rotation(w + math.pi / 2, 3, 'Z'))
+
+    def tafelberg(kit, seed=0):
+        """Ferne gestufte Tafelberge fuer die Landschaft hinter den Schneebergen."""
+        import random
+        rnd = random.Random(seed + 900)
+        r = rnd.uniform(90, 160)
+        z = 0.0
+        for i in range(rnd.randint(2, 3)):
+            h = rnd.uniform(30, 70)
+            kit.cylinder(r, h, (0, 0, z + h / 2), (0, 0, 1), "t_fels" if i % 2 == 0 else "t_band",
+                         9, 0, radius_oben=r * 0.85)
+            kit.cylinder(r * 0.86, 3, (0, 0, z + h + 1.5), (0, 0, 1), "t_gras", 9, 0)
+            z += h + 3
+            r *= rnd.uniform(0.5, 0.75)
+
+    OBJEKTE["stadt_bruecke"] = stadt_bruecke
+    for i in range(8):
+        OBJEKTE[f"stadt_turm_{i}"] = (lambda kit, s=i: stadt_turm(kit, s))
+    for i in range(5):
+        OBJEKTE[f"gleiter_{i}"] = (lambda kit, s=i: gleiter(kit, s))
+    for i in range(4):
+        OBJEKTE[f"insel_{i}"] = (lambda kit, s=i: insel(kit, s))
+        OBJEKTE[f"tafelberg_{i}"] = (lambda kit, s=i: tafelberg(kit, s))
+
+
+# --------------------------------------------------------------------------
 # Standardkiste in Farbkombinationen der Crated-Palette (palette.py)
 # --------------------------------------------------------------------------
 TRUEMMER_TEILE = []
@@ -937,6 +1070,7 @@ def _farbkisten_registrieren():
     _spezial_registrieren(pal)
     _map_registrieren(pal)
     _natur_registrieren(pal)
+    _welt_registrieren(pal)
 
 
 # --------------------------------------------------------------------------
