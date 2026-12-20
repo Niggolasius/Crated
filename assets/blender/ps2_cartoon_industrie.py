@@ -727,6 +727,112 @@ def _spezial_registrieren(pal):
 
 
 # --------------------------------------------------------------------------
+# Aussen-Map: Frachtschiff, Arena-Plattform, Kulisse
+# --------------------------------------------------------------------------
+def _map_registrieren(pal):
+    for key, farbe, rough in (("m_rumpf", "signal_orange", 0.55), ("m_rumpf_dunkel", "nachtblau", 0.6),
+                              ("m_stahl", "stahl", 0.5), ("m_dunkel", "dunkelstahl", 0.6),
+                              ("m_turm", "marineblau", 0.7), ("m_turm_dunkel", "nachtblau", 0.75),
+                              ("m_berg", "violett_schatten", 0.9), ("m_gelb", "goldgelb", 0.6)):
+        PALETTE[key] = pal.material(farbe, rough)
+    PALETTE["m_glas"] = dict(base=pal.lin("#6FD3F0"), emission=1.5)
+    PALETTE["m_duese"] = dict(base=pal.lin("#FFB040"), emission=8.0)
+    PALETTE["m_fenster"] = dict(base=pal.lin("#FFD27A"), emission=3.0)
+    PALETTE["m_fenster_cyan"] = dict(base=pal.lin("#7FE8FF"), emission=3.0)
+    PALETTE["m_rot"] = dict(base=pal.lin("#FF3030"), emission=6.0)
+    PALETTE["m_gruen"] = dict(base=pal.lin("#40FF70"), emission=6.0)
+
+    def frachtschiff(kit):
+        # ca. 18 m lang, Front zeigt nach -Y. Bauch mit offenem Frachtraum.
+        kit.box((6.0, 12.0, 2.6), (0, 0, 0), "m_rumpf", 0.35, oben_skalieren=0.82)
+        kit.box((6.4, 12.4, 0.5), (0, 0, -1.2), "m_rumpf_dunkel", 0.15)
+        kit.box((4.2, 4.0, 2.0), (0, -7.6, 0.3), "m_rumpf", 0.3, oben_skalieren=0.7)     # Bug
+        kit.box((3.0, 2.2, 0.9), (0, -8.2, 1.25), "m_glas", 0.15, oben_skalieren=0.7)    # Cockpit
+        kit.box((3.4, 0.4, 1.0), (0, -9.55, 0.1), "warnstreifen", 0.1)                   # Bugstreifen
+        kit.box((2.6, 5.0, 2.2), (0, 3.5, 2.0), "m_rumpf", 0.3, oben_skalieren=0.75)     # Ruecken
+        kit.box((0.5, 3.6, 3.0), (0, 5.0, 3.8), "m_rumpf_dunkel", 0.15, oben_skalieren=0.5)  # Finne
+        for sx in (-1, 1):
+            # Fluegel + Triebwerksgondel
+            kit.box((5.0, 6.0, 0.5), (sx * 5.2, 1.0, -0.2), "m_rumpf_dunkel", 0.15, oben_skalieren=0.9)
+            kit.box((0.6, 3.0, 1.2), (sx * 7.6, 2.0, 0.4), "m_rumpf", 0.15)
+            kit.cylinder(1.5, 8.0, (sx * 6.2, 1.5, -0.4), (0, 1, 0), "m_stahl", 8, 0.12)
+            kit.cylinder(1.6, 1.2, (sx * 6.2, -2.4, -0.4), (0, 1, 0), "m_rumpf", 8, 0.1)
+            kit.cylinder(1.2, 0.6, (sx * 6.2, 5.6, -0.4), (0, 1, 0), "m_duese", 8, 0)
+            kit.cylinder(1.65, 0.5, (sx * 6.2, 5.3, -0.4), (0, 1, 0), "m_dunkel", 8, 0.08)
+            kit.box((0.4, 0.4, 0.4), (sx * 7.95, 0.0, -0.2), "m_rot" if sx < 0 else "m_gruen", 0.05)
+            # Klappen des Frachtraums, offen nach unten
+            kit.box((0.3, 7.0, 2.2), (sx * 2.6, 0.0, -2.4), "m_rumpf_dunkel", 0.08,
+                    rot=Matrix.Rotation(sx * math.radians(30), 3, 'Y'))
+        # Frachtraum: dunkle Oeffnung mit Warnrahmen und Leuchtleiste
+        kit.box((4.6, 8.0, 0.3), (0, 0, -1.45), "warnstreifen", 0.05)
+        kit.box((3.9, 7.3, 0.3), (0, 0, -1.40), "vertiefung", 0)
+        kit.box((3.6, 0.25, 0.2), (0, -3.7, -1.6), "m_fenster_cyan", 0)
+        kit.box((3.6, 0.25, 0.2), (0, 3.7, -1.6), "m_fenster_cyan", 0)
+        for y in (-4.5, -1.5, 1.5, 4.5):                                       # Positionslichter
+            kit.box((0.25, 0.25, 0.25), (0, y, 1.55), "m_fenster_cyan", 0)
+
+    def plattform_gelaender(kit):
+        # 4 m Gelaendersegment fuer den Arenarand, Aussenseite +Y
+        kit.box((4.0, 0.6, 0.5), (0, 0, 0.25), "m_dunkel", 0.06)
+        kit.box((4.0, 0.12, 0.12), (0, 0.15, 1.1), "m_gelb", 0.03)
+        kit.box((4.0, 0.12, 0.10), (0, 0.15, 0.7), "m_stahl", 0.03)
+        for x in (-1.9, 1.9):
+            kit.box((0.22, 0.22, 1.25), (x, 0.15, 0.62), "m_stahl", 0.04)
+            kit.box((0.26, 0.26, 0.12), (x, 0.15, 1.27), "m_fenster_cyan", 0)
+
+    def plattform_rand(kit):
+        # Unterbau-Kante der Arena (schwebende Plattform), 4 m breit
+        kit.box((4.0, 1.2, 1.5), (0, 0.4, -0.75), "m_rumpf_dunkel", 0.1, oben_skalieren=1.0)
+        kit.box((4.0, 0.3, 0.25), (0, 1.05, -0.3), "m_rumpf", 0.05)
+        kit.box((3.0, 0.9, 2.0), (0, 0.2, -2.4), "m_dunkel", 0.1, oben_skalieren=1.4)
+
+    def turm(kit, seed=0):
+        import random
+        rnd = random.Random(seed)
+        h = rnd.uniform(18, 60)
+        b = rnd.uniform(5, 9)
+        stufen = rnd.randint(2, 4)
+        z = 0.0
+        for i in range(stufen):
+            sh = h / stufen
+            kit.box((b, b, sh), (0, 0, z + sh / 2), "m_turm" if i % 2 == 0 else "m_turm_dunkel", 0.3,
+                    oben_skalieren=rnd.uniform(0.8, 0.95))
+            fenster = "m_fenster" if rnd.random() < 0.6 else "m_fenster_cyan"
+            for j in range(int(sh // 3)):
+                fz = z + 1.5 + j * 3
+                for (sx, sy) in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    if rnd.random() < 0.55:
+                        kit.box((b * 0.8 if sy else 0.1, b * 0.8 if sx else 0.1, 0.5),
+                                (sx * b * 0.47, sy * b * 0.47, fz), fenster, 0)
+            kit.box((b * 1.08, b * 1.08, 0.5), (0, 0, z + sh), "m_rumpf", 0.1)
+            z += sh
+            b *= rnd.uniform(0.6, 0.85)
+        kit.cylinder(0.25, 6, (0, 0, z + 3), (0, 0, 1), "m_stahl", 6, 0)
+        kit.box((0.7, 0.7, 0.7), (0, 0, z + 6.2), "m_rot", 0)
+
+    def kuppel(kit):
+        kit.cylinder(10, 3, (0, 0, 1.5), (0, 0, 1), "m_turm_dunkel", 12, 0.3)
+        kit.cylinder(9.5, 5, (0, 0, 5.5), (0, 0, 1), "m_glas", 12, 0, radius_oben=5.0)
+        kit.cylinder(5.0, 2.5, (0, 0, 9.2), (0, 0, 1), "m_glas", 12, 0, radius_oben=0.8)
+        kit.box((20.5, 0.6, 0.6), (0, 0, 3.1), "m_rumpf", 0.1)
+
+    def berg(kit, seed=0):
+        import random
+        rnd = random.Random(seed + 100)
+        h = rnd.uniform(60, 120)
+        kit.cylinder(rnd.uniform(50, 90), h, (0, 0, h / 2), (0, 0, 1), "m_berg", 7, 0,
+                     radius_oben=rnd.uniform(4, 14))
+
+    OBJEKTE["frachtschiff"] = frachtschiff
+    OBJEKTE["plattform_gelaender"] = plattform_gelaender
+    OBJEKTE["plattform_rand"] = plattform_rand
+    OBJEKTE["kuppel"] = kuppel
+    for i in range(6):
+        OBJEKTE[f"turm_{i}"] = (lambda kit, s=i: turm(kit, s))
+        OBJEKTE[f"berg_{i}"] = (lambda kit, s=i: berg(kit, s))
+
+
+# --------------------------------------------------------------------------
 # Standardkiste in Farbkombinationen der Crated-Palette (palette.py)
 # --------------------------------------------------------------------------
 TRUEMMER_TEILE = []
@@ -757,6 +863,7 @@ def _farbkisten_registrieren():
     _raum_registrieren(pal)
     _platzhalter_registrieren(pal)
     _spezial_registrieren(pal)
+    _map_registrieren(pal)
 
 
 # --------------------------------------------------------------------------
