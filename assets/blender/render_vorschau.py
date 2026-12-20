@@ -12,6 +12,7 @@ import bpy
 from mathutils import Vector
 
 HIER = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HIER)
 spec = importlib.util.spec_from_file_location("ps2", os.path.join(HIER, "ps2_cartoon_industrie.py"))
 ps2 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ps2)
@@ -37,6 +38,21 @@ def objekt_bauen(typ, ort, grad=0.0):
     return ob
 
 
+def crated_licht():
+    """Palette-Licht: warme Sonne, kuehler Himmel, violett-blauer Boden."""
+    import palette as pal
+    sonne = bpy.data.objects[ps2.PREFIX + "Sonne"]
+    sonne.data.color = (1.0, 0.86, 0.68)
+    sonne.data.energy = 5.0
+    welt = bpy.context.scene.world
+    bg = next(n for n in welt.node_tree.nodes if n.type == 'BACKGROUND')
+    bg.inputs["Color"].default_value = (*pal.lin("#4A86C8"), 1)
+    bg.inputs["Strength"].default_value = 0.7
+    boden = bpy.data.materials[ps2.PREFIX + "Boden"]
+    bsdf = next(n for n in boden.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    bsdf.inputs["Base Color"].default_value = (*pal.lin("#7A7FA6"), 1)
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     typen = argv[argv.index("--objekte") + 1].split(",")
@@ -53,6 +69,8 @@ def main():
     breite = n * abstand
     cam.location = ziel + Vector((-0.12, -1.0, 0.6)).normalized() * (breite * 1.1 + 1.6)
     cam.data.lens = 45
+    if "--licht" in argv and argv[argv.index("--licht") + 1] == "crated":
+        crated_licht()
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     sc.cycles.samples = 48

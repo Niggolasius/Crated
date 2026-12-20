@@ -482,6 +482,34 @@ OBJEKTE = {
 
 
 # --------------------------------------------------------------------------
+# Standardkiste in Farbkombinationen der Crated-Palette (palette.py)
+# --------------------------------------------------------------------------
+def _farbkisten_registrieren():
+    import importlib.util
+    import os
+    pfad = os.path.join(os.path.dirname(os.path.abspath(__file__)), "palette.py")
+    if not os.path.exists(pfad):
+        return
+    spec = importlib.util.spec_from_file_location("crated_palette", pfad)
+    pal = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pal)
+    for name, (seite, rahmen, ecken, deckel) in pal.KISTEN_FARBEN.items():
+        PALETTE[f"k_{name}_seite"] = pal.material(seite, 0.8, planken=True)
+        PALETTE[f"k_{name}_rahmen"] = pal.material(rahmen, 0.8)
+        PALETTE[f"k_{name}_ecken"] = pal.material(ecken, 0.6)
+        PALETTE[f"k_{name}_deckel"] = pal.material(deckel, 0.75)
+
+        def bauen(kit, n=name):
+            B, H = _kisten_grundform(kit, rahmen=f"k_{n}_rahmen", seite=f"k_{n}_seite",
+                                     deckel=f"k_{n}_deckel", ecken=f"k_{n}_ecken")
+            kit.warp(H, verjuengung=-KISTE_OBEN_BREITER, bauch=0.0, schraeg=0.0)
+        OBJEKTE[f"kiste_{name}"] = bauen
+
+
+_farbkisten_registrieren()
+
+
+# --------------------------------------------------------------------------
 # Materialien
 # --------------------------------------------------------------------------
 def _mix(nt, fac, a, b, blend='MIX'):
