@@ -392,7 +392,7 @@ def build_munitionskiste(kit):
 # Proportionen der Holzkiste
 KISTE_BREITE = 1.0
 KISTE_STAUCHUNG = 0.86      # Hoehe/Breite: < 1 = gestaucht (Squash)
-KISTE_OBEN_BREITER = 0.06   # oben um 6 % breiter als unten
+KISTE_OBEN_BREITER = 0.0    # 0 = gerade (stapelbar); frueher 0.06 = Trapez
 KISTE_DECKELKAPPEN = False  # kleine Metallkappen auf den Deckelecken
 
 
@@ -583,11 +583,10 @@ def _raum_registrieren(pal):
         R, H, T = RASTER, WAND_HOEHE, 0.3
         kit.panel_box((R, T, H), (0, T / 2, H / 2), "r_wand_rahmen", fase=0.04,
                       seiten=(0.14, 0.04, "r_wand"))
-        # Sockel, Akzentband, Lueftung oben
+        # Sockel und Akzentband (Lueftung auf Wunsch entfernt)
         kit.box((R + 0.02, T + 0.12, 0.35), (0, T / 2 - 0.04, 0.175), "r_saeule", 0.04)
         kit.box((R + 0.02, T + 0.08, 0.20), (0, T / 2 - 0.02, 1.4), "r_saeule", 0.03)
         kit.box((R + 0.02, T + 0.10, 0.07), (0, T / 2 - 0.03, 1.4), "r_akzent", 0.015)
-        kit.vent((0, 0.0, H * 0.75), 1.1, 0.5, (0, -1, 0), schlitze=4)
 
     def wand_saeule(kit):
         H = WAND_HOEHE
@@ -602,6 +601,58 @@ def _raum_registrieren(pal):
     OBJEKTE["boden_warnrand"] = lambda kit: boden_platte(kit, warnrand=True)
     OBJEKTE["wand_panel"] = wand_panel
     OBJEKTE["wand_saeule"] = wand_saeule
+
+
+# --------------------------------------------------------------------------
+# Platzhalter: Spielfigur (Kapsel mit Visier), Nahkampf-Hammer, Blaster,
+# Projektil. Bewusst schlicht, nur fuer den Prototyp.
+# --------------------------------------------------------------------------
+def _platzhalter_registrieren(pal):
+    for key, farbe, rough in (("f_koerper", "signal_orange", 0.6), ("f_dunkel", "nachtblau", 0.6),
+                              ("f_metall", "stahl", 0.45), ("f_griff", "holz_dunkel", 0.8)):
+        PALETTE[key] = pal.material(farbe, rough)
+    PALETTE["f_visier"] = dict(base=pal.lin(pal.PALETTE_HEX["himmel_cyan"]), emission=3.0)
+    PALETTE["f_energie"] = dict(base=pal.lin(pal.PALETTE_HEX["energie_gruen"]), emission=6.0)
+
+    def figur(kit):
+        # 1.6 m (Kollision: Kapsel r=0.35, h=1.6), Blickrichtung -Y
+        # Koerper: breite Schultern, schmale Huefte; Kopf getrennt mit zwei Augen
+        kit.box((0.70, 0.46, 0.55), (0, 0, 0.95), "f_koerper", 0.08, oben_skalieren=1.15)
+        kit.box((0.46, 0.36, 0.30), (0, 0, 0.55), "f_dunkel", 0.05)
+        for sx in (-1, 1):
+            kit.box((0.18, 0.22, 0.45), (sx * 0.14, 0, 0.22), "f_dunkel", 0.04)
+            kit.box((0.20, 0.30, 0.10), (sx * 0.14, -0.04, 0.05), "f_metall", 0.03)
+            kit.box((0.14, 0.16, 0.48), (sx * 0.46, 0, 0.95), "f_metall", 0.04)
+        kit.cylinder(0.26, 0.34, (0, 0, 1.45), (0, 0, 1), "f_metall", 8, 0.05, radius_oben=0.22)
+        for sx in (-1, 1):
+            kit.cylinder(0.07, 0.04, (sx * 0.10, -0.235, 1.47), (0, -1, 0), "f_dunkel", 8, 0)
+            kit.cylinder(0.05, 0.04, (sx * 0.10, -0.25, 1.47), (0, -1, 0), "f_visier", 8, 0)
+        kit.cylinder(0.02, 0.18, (0.12, 0, 1.70), (0, 0, 1), "f_dunkel", 6, 0)
+        kit.cylinder(0.04, 0.05, (0.12, 0, 1.80), (0, 0, 1), "r_akzent", 6, 0.01)
+
+    def hammer(kit):
+        # Nahkampf: Griff entlang +Z, Kopf oben
+        kit.cylinder(0.035, 0.75, (0, 0, 0.375), (0, 0, 1), "f_griff", 6, 0.01)
+        kit.box((0.34, 0.16, 0.16), (0, 0, 0.80), "f_metall", 0.03)
+        kit.box((0.06, 0.18, 0.18), (0.18, 0, 0.80), "f_dunkel", 0.02)
+        kit.box((0.06, 0.18, 0.18), (-0.18, 0, 0.80), "f_dunkel", 0.02)
+        kit.box((0.36, 0.17, 0.04), (0, 0, 0.80), "r_akzent", 0.01)
+
+    def blaster(kit):
+        # Fernkampf: Lauf entlang -Y
+        kit.box((0.12, 0.40, 0.16), (0, 0, 0.0), "f_metall", 0.03)
+        kit.cylinder(0.05, 0.25, (0, -0.30, 0.03), (0, -1, 0), "f_dunkel", 8, 0.01)
+        kit.cylinder(0.035, 0.04, (0, -0.43, 0.03), (0, -1, 0), "f_energie", 8, 0)
+        kit.box((0.08, 0.10, 0.20), (0, 0.10, -0.15), "f_griff", 0.02)
+        kit.box((0.13, 0.12, 0.05), (0, -0.05, 0.10), "r_akzent", 0.01)
+
+    def projektil(kit):
+        kit.cylinder(0.05, 0.30, (0, 0, 0), (0, -1, 0), "f_energie", 6, 0, radius_oben=0.02)
+
+    OBJEKTE["figur_platzhalter"] = figur
+    OBJEKTE["waffe_hammer"] = hammer
+    OBJEKTE["waffe_blaster"] = blaster
+    OBJEKTE["projektil"] = projektil
 
 
 # --------------------------------------------------------------------------
@@ -633,6 +684,7 @@ def _farbkisten_registrieren():
         TRUEMMER_TEILE[:] = _truemmer_registrieren(name)
     _pickups_registrieren(pal)
     _raum_registrieren(pal)
+    _platzhalter_registrieren(pal)
 
 
 # --------------------------------------------------------------------------
