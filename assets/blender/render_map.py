@@ -172,9 +172,9 @@ def main():
 
         # Kulisse: Arena auf einem Felsplateau, darunter weite Wiesenlandschaft
         BODEN = -22.0
-        plateau(BODEN)
-        flaeche((0, 0, BODEN), 3000, "#6CBF4E")
-        see((-150, 230, BODEN + 0.15), 90)
+        instanz(quelle("plateau"), (0, 0, 0))
+        instanz(quelle("boden_wiese"), (0, 0, BODEN))
+        instanz(quelle("see"), (-150, 230, BODEN))
         huegel = [quelle(f"huegel_{i}") for i in range(6)]
         for i in range(34):
             phi = rnd.uniform(0, 2 * math.pi)
@@ -220,9 +220,17 @@ def main():
                                          rnd.uniform(70, 110) + r * rnd.uniform(0.08, 0.16)),
                     gier=rnd.uniform(0, 6), skala=rnd.uniform(0.6, 1.3))
 
+        # Wolken
+        wolken = [quelle(f"wolke_{i}") for i in range(6)]
+        for i in range(30):
+            phi = rnd.uniform(0, 2 * math.pi)
+            r = rnd.uniform(150, 900)
+            instanz(rnd.choice(wolken), (math.cos(phi) * r, math.sin(phi) * r, rnd.uniform(60, 170)),
+                    gier=rnd.uniform(0, 6), skala=rnd.uniform(1.2, 3.0))
+
         # Metropolis auf der Gegenseite (-Y): helle Tuerme, Roehrenbruecken
         STADT = Vector((40, -560, BODEN))
-        flaeche((STADT.x, STADT.y, BODEN + 0.2), 330, "#E6E0D2")
+        instanz(quelle("boden_stadt"), (STADT.x, STADT.y, BODEN))
         tuerme = [quelle(f"stadt_turm_{i}") for i in range(8)]
         bruecke = quelle("stadt_bruecke")
         orte = []

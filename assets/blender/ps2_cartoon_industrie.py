@@ -1027,6 +1027,33 @@ def _welt_registrieren(pal):
             z += h + 3
             r *= rnd.uniform(0.5, 0.75)
 
+    # Grossflaechen (ersetzen die Blender-Primitive aus render_map, damit das Spiel sie laden kann)
+    PALETTE["p_fels"] = pal.material("#B89A78", 0.9)
+    PALETTE["p_fels"]["schatten"] = tuple(c * 0.72 for c in PALETTE["p_fels"]["base"])
+    PALETTE["p_platz"] = pal.material("#E6E0D2", 0.7)
+    PALETTE["p_platz"]["schatten"] = tuple(c * 0.85 for c in PALETTE["p_platz"]["base"])
+
+    def plateau(kit):
+        # Felssaeule unter der Arena (Arena-Boden = z 0), Boden der Welt bei z -22
+        h = 21.65
+        kit.cylinder(34, h, (0, 0, -0.35 - h / 2), (0, 0, 1), "p_fels", 12, 0, radius_oben=23)
+        kit.cylinder(23.6, 1.2, (0, 0, -0.9), (0, 0, 1), "n_wiese", 12, 0)
+
+    def boden_wiese(kit):
+        kit.cylinder(3000, 1.0, (0, 0, -0.5), (0, 0, 1), "n_wiese", 32, 0)
+
+    def boden_stadt(kit):
+        kit.cylinder(330, 0.8, (0, 0, 0.1), (0, 0, 1), "p_platz", 24, 0)
+
+    def see(kit):
+        kit.cylinder(90, 0.6, (0, 0, 0.05), (0, 0, 1), "n_wasser", 14, 0)
+        for v in kit.bm.verts:
+            v.co.x *= 1.4
+
+    OBJEKTE["plateau"] = plateau
+    OBJEKTE["boden_wiese"] = boden_wiese
+    OBJEKTE["boden_stadt"] = boden_stadt
+    OBJEKTE["see"] = see
     OBJEKTE["stadt_bruecke"] = stadt_bruecke
     for i in range(8):
         OBJEKTE[f"stadt_turm_{i}"] = (lambda kit, s=i: stadt_turm(kit, s))

@@ -38,7 +38,31 @@ ASSETS = {
     "hammer": ("waffe_hammer", 128),
     "blaster": ("waffe_blaster", 128),
     "projektil": ("projektil", 32),
+    # v4: Aussen-Map
+    "schlaeger": ("baseballschlaeger", 256),
+    "kiste_weissblau": ("kiste_weissblau", 512),
+    "kiste_regenbogen": ("kiste_regenbogen", 512),
+    "frachtschiff": ("frachtschiff", 512),
+    "gelaender": ("plattform_gelaender", 128),
+    "rand": ("plattform_rand", 128),
+    "haus": ("haus", 64),
+    "stadt_bruecke": ("stadt_bruecke", 128),
+    "plateau": ("plateau", 128),
+    "boden_wiese": ("boden_wiese", 32),
+    "boden_stadt": ("boden_stadt", 32),
+    "see": ("see", 32),
 }
+# Kulisse: flache Farben, kleine Texturen reichen
+for _i in range(8):
+    ASSETS[f"stadt_turm_{_i}"] = (f"stadt_turm_{_i}", 256)
+for _i in range(6):
+    for _n in ("huegel", "baum", "bergschnee", "wolke"):
+        ASSETS[f"{_n}_{_i}"] = (f"{_n}_{_i}", 64 if _n != "bergschnee" else 128)
+for _i in range(5):
+    ASSETS[f"gleiter_{_i}"] = (f"gleiter_{_i}", 128)
+for _i in range(4):
+    ASSETS[f"insel_{_i}"] = (f"insel_{_i}", 128)
+    ASSETS[f"tafelberg_{_i}"] = (f"tafelberg_{_i}", 128)
 
 
 def leeren():
@@ -91,6 +115,8 @@ def main():
         else os.path.join(HIER, "..", "..", "game", "assets")
     nur = argv[argv.index("--nur") + 1].split(",") if "--nur" in argv else list(ASSETS)
     os.makedirs(ziel, exist_ok=True)
+    if "--neu" in argv:   # nur Assets, die noch nicht exportiert sind
+        nur = [n for n in nur if not os.path.exists(os.path.join(ziel, n + ".glb"))]
     for name in nur:
         typ, groesse = ASSETS[name]
         leeren()

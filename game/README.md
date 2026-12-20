@@ -32,3 +32,18 @@ build\Release\crated.exe
 - Trümmer und Pickups: eigene leichte Simulation ohne Physik-Engine
 - Sounds werden beim Start synthetisch erzeugt (keine Dateien)
 - Assets: `assets/blender/export_glb.py` erzeugt die `.glb` in `game/assets/`
+
+## v4: Aussen-Map mit Kistenregen
+
+- Arena (r 20 m) auf einem Felsplateau, Kulisse aus `assets/kulisse.txt` (Layout aus
+  `assets/blender/export_kulisse.py`, identisch mit dem abgenommenen Render `render_map.py`).
+  Gleiter und Frachtschiffe in der Kulisse fliegen (Bahnen um die Stadt bzw. geradeaus).
+- Frachtschiff kreist ueber der Arena und wirft Kisten ab; Rate steigt mit der Zeit
+  (Taste 1: lose / gestapelt, +/-: Tempo, max. 700 Kisten).
+- Baseballschlaeger: Druecken = ausholen, Halten = aufladen, Loslassen = Schlag.
+  Getroffene Kisten fliegen und zerbrechen beim naechsten Kontakt (Jolt ContactListener);
+  K schaltet die Kettenreaktion um (getroffene Kisten fliegen mit Restschwung weiter).
+- Weiss/Blau-Kiste: Jackpot. Rainbow-Kiste (2x2x2, 5 Treffer): schaltet den Blaster frei.
+- 4 Upgrade-Stationen am Arenarand (E): Wucht, Schlaeger-Groesse, Angriffstempo, Magnet.
+- Tests: `--autotest [--dauer N]` (Bot, beide Regenarten), `--stress [--dauer N]`
+  (700 Kisten), `--demo <frames> <png>`.
