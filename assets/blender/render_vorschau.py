@@ -61,7 +61,13 @@ def main():
         bpy.data.objects.remove(ob, do_unlink=True)
     n = len(typen)
     for i, t in enumerate(typen):
-        objekt_bauen(t, ((i - (n - 1) / 2) * abstand, 0, 0), grad=-12)
+        z = float(argv[argv.index("--z") + 1]) if "--z" in argv else 0.0
+        ob = objekt_bauen(t, ((i - (n - 1) / 2) * abstand, 0, z), grad=-12)
+        if "--kippen" in argv:   # Truemmer schraeg aufstellen, damit Flaechen sichtbar sind
+            if "eckwinkel" in t:
+                ob.rotation_euler = (math.radians(-35), math.radians(90), math.radians(-20))
+            else:
+                ob.rotation_euler = (math.radians(75), 0, math.radians(-8))
     ps2.vorschau_szene(None)
     # Reihe frontal statt diagonal zeigen
     cam = bpy.data.objects[ps2.PREFIX + "Kamera"]
@@ -84,4 +90,5 @@ def main():
         bpy.ops.wm.save_as_mainfile(filepath=argv[argv.index("--save") + 1])
 
 
-main()
+if __name__ == "__main__":
+    main()

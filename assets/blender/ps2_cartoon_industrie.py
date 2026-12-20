@@ -187,6 +187,41 @@ class Kit:
         bmesh.ops.transform(tmp, matrix=m, verts=tmp.verts)
         self._einfuegen(tmp, w, material)
 
+    def splitter(self, laenge, breite, dicke, ort, material, rot=None, seed=0,
+                 zacken=0.08, enden=(True, True)):
+        """Gesplittertes Brett: Umriss mit Zickzack-Bruchkanten, extrudiert.
+        Low-Poly (ein N-Gon oben/unten), Bruchkanten werden als Wear markiert."""
+        import random
+        rnd = random.Random(seed)
+        L, W = laenge / 2, breite / 2
+        def zick(x0, richtung):
+            pts = []
+            n = 3
+            for i in range(n + 1):
+                y = -W + 2 * W * i / n
+                tief = rnd.uniform(0.2, 1.0) * zacken * (1 if i % 2 else 0.35)
+                pts.append((x0 + richtung * tief, y))
+            return pts
+        umriss = [(-L, -W)]
+        rechts = zick(L, 1) if enden[1] else [(L, -W), (L, W)]
+        links = zick(-L, -1) if enden[0] else [(-L, -W), (-L, W)]
+        umriss = rechts + list(reversed(links))
+        tmp, w = self._neu()
+        vs = [tmp.verts.new((x, y, -dicke / 2)) for x, y in umriss]
+        f = tmp.faces.new(vs)
+        res = bmesh.ops.extrude_face_region(tmp, geom=[f])
+        neu = [e for e in res["geom"] if isinstance(e, bmesh.types.BMVert)]
+        for v in neu:
+            v.co.z += dicke
+        bmesh.ops.recalc_face_normals(tmp, faces=tmp.faces)
+        for fa in tmp.faces:
+            bruch = abs(fa.normal.z) < 0.5 and abs(fa.normal.y) < 0.99
+            for l in fa.loops:
+                l[w] = (1.0, 1.0, 1.0, 1.0) if bruch else (0.0, 0.0, 0.0, 1.0)
+        m = Matrix.Translation(ort) @ (rot.to_4x4() if rot else Matrix())
+        bmesh.ops.transform(tmp, matrix=m, verts=tmp.verts)
+        self._einfuegen(tmp, w, material)
+
     def panel_box(self, groesse, ort, rahmen_mat, fase=0.02, seiten=None, oben=None,
                   unten=None, rot=None):
         """Quader, dessen Flaechen als eingelassene Paneele gestaltet werden.
@@ -484,6 +519,9 @@ OBJEKTE = {
 # --------------------------------------------------------------------------
 # Standardkiste in Farbkombinationen der Crated-Palette (palette.py)
 # --------------------------------------------------------------------------
+TRUEMMER_TEILE = []
+
+
 def _farbkisten_registrieren():
     import importlib.util
     import os
@@ -504,6 +542,35 @@ def _farbkisten_registrieren():
                                      deckel=f"k_{n}_deckel", ecken=f"k_{n}_ecken")
             kit.warp(H, verjuengung=-KISTE_OBEN_BREITER, bauch=0.0, schraeg=0.0)
         OBJEKTE[f"kiste_{name}"] = bauen
+        TRUEMMER_TEILE[:] = _truemmer_registrieren(name)
+
+
+# --------------------------------------------------------------------------
+# Truemmerteile der Standardkiste (pro Farbvariante dieselben Formen,
+# im Spiel als vorgefertigte Bruchstuecke statt Echtzeit-Fraktur)
+# --------------------------------------------------------------------------
+def _truemmer_registrieren(name):
+    seite, rahmen = f"k_{name}_seite", f"k_{name}_rahmen"
+    ecken, deckel = f"k_{name}_ecken", f"k_{name}_deckel"
+    stuecke = {
+        "planke_lang": lambda kit: kit.splitter(0.78, 0.18, 0.055, (0, 0, 0), seite, seed=1,
+                                                enden=(False, True)),
+        "planke_kurz": lambda kit: kit.splitter(0.42, 0.18, 0.055, (0, 0, 0), seite, seed=2),
+        "leiste": lambda kit: kit.splitter(0.62, 0.11, 0.09, (0, 0, 0), rahmen, seed=3,
+                                           zacken=0.06),
+        "deckel": lambda kit: kit.splitter(0.46, 0.36, 0.045, (0, 0, 0), deckel, seed=4,
+                                           zacken=0.12),
+        "splitter": lambda kit: kit.splitter(0.22, 0.07, 0.045, (0, 0, 0), seite, seed=5,
+                                             zacken=0.05),
+    }
+
+    def eckwinkel(kit):
+        kit.box((0.12, 0.035, 0.55), (0.0425, 0, 0), ecken, 0.012)
+        kit.box((0.035, 0.12, 0.55), (0, 0.0425, 0), ecken, 0.012)
+    stuecke["eckwinkel"] = eckwinkel
+    for teil, fn in stuecke.items():
+        OBJEKTE[f"truemmer_{name}_{teil}"] = fn
+    return list(stuecke)
 
 
 _farbkisten_registrieren()
