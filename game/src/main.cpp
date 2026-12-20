@@ -28,6 +28,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cstdarg>
+#include <ctime>
 #include <thread>
 #include <vector>
 
@@ -244,6 +246,8 @@ enum class Modus { FEST, PHYSIK };
 struct Kiste {
     Vector3 pos;          // Mittelpunkt
     Quaternion rot;
+    Vector3 vorPos;       // Stand beim vorigen Physikschritt (Interpolation)
+    Quaternion vorRot;
     float gierung;        // Yaw (fester Modus)
     int saeule = -1;      // Stapel-Spalte (fester Modus)
     bool aktiv = true;
@@ -319,12 +323,26 @@ struct Spiel {
     float comboTimer = 0.0f;
     int kistenZerstoert = 0;
     float kameraWackeln = 0.0f;
+    float hitstop = 0.0f;     // kurzer Stillstand beim Treffer (Wucht)
+    float alpha = 1.0f;       // Interpolation zwischen Physikschritten
 
     // Sounds
     SoundPool sPling, sKnacks, sSchuss, sSchwung;
 };
 
 static Spiel S;
+
+struct Diagnose {
+    FILE *log = nullptr;
+    bool overlay = false;
+    float verlauf[240] = {};
+    int pos = 0;
+    double logikMs = 0, physikMs = 0, zeichnenMs = 0;
+    int zerstoertImFrame = 0;
+    int spitzen = 0;
+    std::vector<float> alle;   // Frame-Zeiten fuer die Statistik am Ende
+};
+static Diagnose D;
 
 // Modelle
 static Modell M_KISTE, M_BODEN, M_BODEN_WARN, M_WAND, M_SAEULE, M_FIGUR, M_HAMMER,
@@ -349,6 +367,8 @@ static void KisteHinzufuegen(Vector3 boden, float gierung, int saeule) {
     k.pos = {boden.x, boden.y + KISTE_H * 0.5f, boden.z};
     k.gierung = gierung;
     k.rot = QuaternionFromAxisAngle({0, 1, 0}, gierung);
+    k.vorPos = k.pos;
+    k.vorRot = k.rot;
     k.saeule = saeule;
 
     JPH::BodyInterface &bi = S.physik.GetBodyInterface();
@@ -491,6 +511,7 @@ static void KisteZerstoeren(int index, Vector3 schubRichtung) {
     if (!k.aktiv) return;
     k.aktiv = false;
     S.kistenZerstoert++;
+    D.zerstoertImFrame++;
     JPH::BodyInterface &bi = S.physik.GetBodyInterface();
     bi.RemoveBody(k.body);
     bi.DestroyBody(k.body);
@@ -589,7 +610,7 @@ static void FigurAktualisieren(float dt, const Eingabe &in) {
     // Figur dreht sich in Laufrichtung (beim Schiessen in Blickrichtung)
     float ziel = S.figurGier;
     if (S.schussCooldown > 0.0f || in.schiessen) ziel = S.blickGier;
-    else if (Vector3Length(wunsch) > 0.1f) ziel = atan2f(wunsch.x, wunsch.z);
+    else if (S.hammerT < 0.0f && Vector3Length(wunsch) > 0.1f) ziel = atan2f(wunsch.x, wunsch.z);
     float diff = remainderf(ziel - S.figurGier, 2 * PI);
     S.figurGier += diff * (1.0f - expf(-16.0f * dt));
 
@@ -597,6 +618,20 @@ static void FigurAktualisieren(float dt, const Eingabe &in) {
     if (in.schlagen && S.hammerT < 0.0f) {
         S.hammerT = 0.0f;
         S.hammerTraf = false;
+        // Zielhilfe: zur naechsten Kiste vor der Figur drehen (wie ein Schlag "einrastet")
+        Vector3 fp = FigurPos();
+        float basisGier = Vector3Length(wunsch) > 0.1f ? atan2f(wunsch.x, wunsch.z) : S.figurGier;
+        float beste = 1e9f;
+        for (const Kiste &k : S.kisten) {
+            if (!k.aktiv || k.pos.y > fp.y + 2.2f) continue;
+            Vector3 d = {k.pos.x - fp.x, 0, k.pos.z - fp.z};
+            float dist = Vector3Length(d);
+            if (dist > 2.6f || dist < 0.01f) continue;
+            float winkel = fabsf(remainderf(atan2f(d.x, d.z) - basisGier, 2 * PI));
+            if (winkel > 1.2f) continue;
+            float wertung = dist + winkel;
+            if (wertung < beste) { beste = wertung; S.figurGier = atan2f(d.x, d.z); }
+        }
         S.sSchwung.Spielen(Zufall(0.9f, 1.1f), 0.5f);
     }
     if (S.hammerT >= 0.0f) {
@@ -605,15 +640,21 @@ static void FigurAktualisieren(float dt, const Eingabe &in) {
             S.hammerTraf = true;
             Vector3 fp = FigurPos();
             Vector3 vorF = {sinf(S.figurGier), 0, cosf(S.figurGier)};
-            Vector3 treffpunkt = Vector3Add(fp, Vector3Add(Vector3Scale(vorF, 1.0f), {0, 0.8f, 0}));
-            int getroffen = 0;
+            Vector3 treffpunkt = Vector3Add(fp, Vector3Add(Vector3Scale(vorF, 0.95f), {0, 0.7f, 0}));
+            // die (hoechstens 3) naechsten Kisten im Schlagbereich vor der Figur
+            std::vector<std::pair<float, int>> kandidaten;
             for (int i = 0; i < (int)S.kisten.size(); i++) {
-                Kiste &k = S.kisten[i];
+                const Kiste &k = S.kisten[i];
                 if (!k.aktiv) continue;
-                if (Vector3Distance(k.pos, treffpunkt) < 1.25f) {
-                    KisteZerstoeren(i, vorF);
-                    getroffen++;
-                }
+                float d = Vector3Distance(k.pos, treffpunkt);
+                if (d < 1.4f) kandidaten.push_back({d, i});
+            }
+            std::sort(kandidaten.begin(), kandidaten.end());
+            int getroffen = 0;
+            for (auto &kd : kandidaten) {
+                if (getroffen >= 3) break;
+                KisteZerstoeren(kd.second, vorF);
+                getroffen++;
             }
             if (S.modus == Modus::PHYSIK) {   // Druckwelle schubst Nachbarn
                 JPH::BodyInterface &bi = S.physik.GetBodyInterface();
@@ -626,7 +667,10 @@ static void FigurAktualisieren(float dt, const Eingabe &in) {
                     }
                 }
             }
-            if (getroffen) S.kameraWackeln = std::max(S.kameraWackeln, 0.18f);
+            if (getroffen) {
+                S.kameraWackeln = std::max(S.kameraWackeln, 0.18f);
+                S.hitstop = 0.05f;
+            }
         }
         if (S.hammerT > 0.32f) S.hammerT = -1.0f;
     }
@@ -691,6 +735,8 @@ static void KistenPhysikLesen() {
     JPH::BodyInterface &bi = S.physik.GetBodyInterfaceNoLock();
     for (Kiste &k : S.kisten) {
         if (!k.aktiv) continue;
+        k.vorPos = k.pos;
+        k.vorRot = k.rot;
         if (!bi.IsActive(k.body)) continue;
         JPH::RVec3 p;
         JPH::Quat q;
@@ -829,8 +875,13 @@ static void RaumZeichnen() {
 static void WeltZeichnen() {
     RaumZeichnen();
 
-    for (const Kiste &k : S.kisten) {
-        if (!k.aktiv) continue;
+    for (const Kiste &kOrig : S.kisten) {
+        if (!kOrig.aktiv) continue;
+        Kiste k = kOrig;
+        if (S.modus == Modus::PHYSIK) {   // zwischen den Physikschritten interpolieren
+            k.pos = Vector3Lerp(kOrig.vorPos, kOrig.pos, S.alpha);
+            k.rot = QuaternionSlerp(kOrig.vorRot, kOrig.rot, S.alpha);
+        }
         float st = sinf(k.stauchen * PI) * 0.12f;   // kurzer Squash bei Landung
         Matrix m = MatrixTranslate(0, -KISTE_H * 0.5f, 0);
         m = MatrixMultiply(m, MatrixScale(1.0f + st * 0.5f, 1.0f - st, 1.0f + st * 0.5f));
@@ -915,16 +966,63 @@ static void HudZeichnen(int breite, int hoehe) {
         DrawText(c, breite - MeasureText(c, 28) - 28, 112, 28, Color{140, 255, 110, 255});
     }
 
-    DrawRectangle(12, 12, 470, 132, Fade(Color{20, 25, 50, 255}, 0.7f));
+    DrawRectangle(12, 12, 600, 132, Fade(Color{20, 25, 50, 255}, 0.7f));
     DrawText(TextFormat("Modus: %s   (TAB wechseln, R neu)",
                         S.modus == Modus::FEST ? "Kisten FEST" : "Kisten PHYSIK"), 24, 22, 20,
              Color{255, 200, 80, 255});
     DrawText("WASD laufen, Leertaste springen, Maus umsehen", 24, 50, 18, RAYWHITE);
-    DrawText("Linksklick / E: Hammer   Rechtsklick / F: Blaster", 24, 74, 18, RAYWHITE);
+    DrawText("Linksklick / E: Hammer   Rechtsklick / F: Blaster   F3: Diagnose", 24, 74, 18, RAYWHITE);
     int aktiv = 0;
     for (const Kiste &k : S.kisten) aktiv += k.aktiv;
     DrawText(TextFormat("Kisten: %d   zerstoert: %d   FPS: %d", aktiv, S.kistenZerstoert, GetFPS()),
              24, 104, 18, Color{150, 210, 240, 255});
+}
+
+// ---------------------------------------------------------------------------
+// Diagnose: F3-Overlay und Logdatei crated_log.txt (Frame-Spitzen > 20 ms)
+// ---------------------------------------------------------------------------
+
+static void LogZeile(const char *fmt, ...) {
+    if (!D.log) return;
+    va_list a;
+    va_start(a, fmt);
+    vfprintf(D.log, fmt, a);
+    va_end(a);
+    fputc('\n', D.log);
+    fflush(D.log);
+}
+
+static void RaylibLog(int level, const char *text, va_list args) {
+    if (!D.log || level < LOG_INFO) return;
+    static const char *namen[] = {"", "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL", ""};
+    fprintf(D.log, "[raylib %s] ", namen[level < 7 ? level : 7]);
+    vfprintf(D.log, text, args);
+    fputc('\n', D.log);
+}
+
+static void DiagnoseZeichnen() {
+    if (!D.overlay) return;
+    int x0 = 12, y0 = 160, w = 480, h = 150;
+    DrawRectangle(x0, y0, w, h + 118, Fade(BLACK, 0.7f));
+    // Linien bei 16,7 ms (60 FPS) und 33 ms
+    float skala = h / 40.0f;
+    DrawLine(x0, y0 + h - (int)(16.7f * skala), x0 + w, y0 + h - (int)(16.7f * skala), Fade(GREEN, 0.6f));
+    DrawLine(x0, y0 + h - (int)(33.3f * skala), x0 + w, y0 + h - (int)(33.3f * skala), Fade(RED, 0.6f));
+    for (int i = 0; i < 240; i++) {
+        float ms = D.verlauf[(D.pos + i) % 240];
+        int bh = (int)std::min((float)h, ms * skala);
+        Color c = ms > 20.0f ? RED : ms > 12.0f ? ORANGE : SKYBLUE;
+        DrawRectangle(x0 + i * 2, y0 + h - bh, 2, bh, c);
+    }
+    float jetzt = D.verlauf[(D.pos + 239) % 240];
+    JPH::uint aktiv = S.physik.GetNumActiveBodies(JPH::EBodyType::RigidBody);
+    DrawText(TextFormat("Frame %.2f ms   Logik %.2f   Physik %.2f   Zeichnen %.2f", jetzt, D.logikMs,
+                        D.physikMs, D.zeichnenMs), x0 + 8, y0 + h + 8, 16, RAYWHITE);
+    DrawText(TextFormat("Bodies: %u aktiv / %u gesamt", aktiv, S.physik.GetNumBodies()), x0 + 8, y0 + h + 32, 16, RAYWHITE);
+    DrawText(TextFormat("Truemmer %d   Pickups %d   Projektile %d", (int)S.truemmer.size(),
+                        (int)S.pickups.size(), (int)S.projektile.size()), x0 + 8, y0 + h + 56, 16, RAYWHITE);
+    DrawText(TextFormat("Spitzen > 20 ms: %d   (F3 aus)", D.spitzen), x0 + 8, y0 + h + 80, 16,
+             D.spitzen ? ORANGE : RAYWHITE);
 }
 
 // ---------------------------------------------------------------------------
@@ -934,19 +1032,33 @@ int main(int argc, char **argv) {
     // --demo <frames> <datei>: automatischer Ablauf mit Screenshot (Tests)
     int demoFrames = 0;
     const char *demoDatei = "crated_demo.png";
-    bool demoPhysik = false;
+    bool demoPhysik = false, demoSchnell = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--demo") && i + 2 < argc) {
             demoFrames = atoi(argv[i + 1]);
             demoDatei = argv[i + 2];
         }
         if (!strcmp(argv[i], "--physik")) demoPhysik = true;
+        if (!strcmp(argv[i], "--schnell")) demoSchnell = true;
     }
 
+    {
+        // Log neben der exe
+        ChangeDirectory(GetApplicationDirectory());
+        D.log = fopen("crated_log.txt", "w");
+        time_t t = time(nullptr);
+        LogZeile("Crated Prototyp - Log vom %s", ctime(&t));
+        SetTraceLogCallback(RaylibLog);
+    }
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | (demoFrames ? 0 : FLAG_VSYNC_HINT));
     InitWindow(1600, 900, "Crated – Prototyp");
     InitAudioDevice();
-    if (!demoFrames) DisableCursor();
+    if (!demoFrames) {
+        DisableCursor();
+        // Bildrate begrenzen (falls der Treiber VSync ignoriert): Monitor-Hz
+        int hz = GetMonitorRefreshRate(GetCurrentMonitor());
+        SetTargetFPS(hz >= 30 ? hz : 144);
+    }
     ChangeDirectory(GetApplicationDirectory());
 
     // Shader
@@ -1022,6 +1134,7 @@ int main(int argc, char **argv) {
     StatischeBox({RAUM_X + 0.5f, WAND_H * 0.5f, 0}, {0.5f, WAND_H, RAUM_Z + 1});
 
     if (demoPhysik) S.modus = Modus::PHYSIK;
+    if (demoFrames) D.overlay = true;
     LevelAufbauen();
     FigurErzeugen({0, 0.1f, 10.0f});
     S.blickGier = PI;   // Blick zur Kistenwand (-Z)
@@ -1038,7 +1151,7 @@ int main(int argc, char **argv) {
 
     while (!WindowShouldClose()) {
         float dt = std::min(GetFrameTime(), 0.05f);
-        if (demoFrames) dt = SCHRITT;
+        if (demoFrames) dt = demoSchnell ? SCHRITT * 0.4f : SCHRITT;   // --schnell: 150 FPS simulieren
         frame++;
 
         // Eingabe
@@ -1047,8 +1160,13 @@ int main(int argc, char **argv) {
         if (IsKeyDown(KEY_S)) in.bewegung.y -= 1;
         if (IsKeyDown(KEY_D)) in.bewegung.x += 1;
         if (IsKeyDown(KEY_A)) in.bewegung.x -= 1;
-        in.springen = IsKeyPressed(KEY_SPACE);
-        in.schlagen = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_E);
+        // Tastendruecke merken, bis ein Simulationsschritt sie verarbeitet hat.
+        // Sonst gehen sie bei mehr als 60 FPS verloren (Frame ohne Physikschritt).
+        static bool merkSprung = false, merkSchlag = false;
+        merkSprung |= IsKeyPressed(KEY_SPACE);
+        merkSchlag |= IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_E);
+        in.springen = merkSprung;
+        in.schlagen = merkSchlag;
         in.schiessen = IsMouseButtonDown(MOUSE_BUTTON_RIGHT) || IsKeyDown(KEY_F);
         if (!demoFrames) {
             Vector2 md = GetMouseDelta();
@@ -1056,9 +1174,10 @@ int main(int argc, char **argv) {
             S.blickNick = Clamp(S.blickNick + md.y * 0.0025f, -0.6f, 1.2f);
         } else {
             // Demo: zur Wand laufen, schlagen, schiessen
-            if (frame < 95) in.bewegung.y = 1;
-            if (frame == 100 || frame == 125) in.schlagen = true;
-            if (frame > 130 && frame < 175) in.schiessen = true;
+            if ((demoSchnell ? frame * 0.4f : frame) < 95) in.bewegung.y = 1;
+            int f = demoSchnell ? (int)(frame * 0.4f) : frame;
+            if (f == 100 || f == 125) merkSchlag = in.schlagen = true;
+            if (f > 140 && f < 175) in.schiessen = true;
             S.blickGier = PI + sinf(frame * 0.03f) * 0.3f;
             S.blickNick = 0.22f;
         }
@@ -1067,17 +1186,37 @@ int main(int argc, char **argv) {
             LevelAufbauen();
         }
 
-        // Simulation in festen Schritten
-        akku += dt;
+        if (IsKeyPressed(KEY_F3)) D.overlay = !D.overlay;
+        double tLogik = GetTime();
+        // Hitstop: Spielzeit steht kurz still, Eingaben bleiben gemerkt
+        float simDt = dt;
+        if (S.hitstop > 0.0f) {
+            S.hitstop -= dt;
+            simDt = 0.0f;
+        }
+        // Spiel-Logik (Figur, Truemmer, Pickups, feste Kisten) jeden Frame mit echter
+        // Frame-Zeit -> fluessig bei jeder Bildrate; grosse Schritte werden geteilt.
+        int teile = (int)ceilf(simDt / SCHRITT);
+        for (int i = 0; i < teile; i++) {
+            float t = simDt / teile;
+            FigurAktualisieren(t, in);
+            in.springen = in.schlagen = false;
+            merkSprung = merkSchlag = false;
+            if (S.modus == Modus::FEST) KistenFestAktualisieren(t);
+            EffekteAktualisieren(t);
+        }
+        // Physik-Engine im festen 60-Hz-Takt, Darstellung dazwischen interpoliert
+        double tPhysik = GetTime();
+        D.logikMs = (tPhysik - tLogik) * 1000.0;
+        akku += simDt;
         while (akku >= SCHRITT) {
             akku -= SCHRITT;
-            FigurAktualisieren(SCHRITT, in);
-            in.springen = in.schlagen = false;
-            if (S.modus == Modus::FEST) KistenFestAktualisieren(SCHRITT);
             S.physik.Update(SCHRITT, 1, S.temp, S.jobs);
             if (S.modus == Modus::PHYSIK) KistenPhysikLesen();
-            EffekteAktualisieren(SCHRITT);
         }
+        S.alpha = akku / SCHRITT;
+        double tZeichnen = GetTime();
+        D.physikMs = (tZeichnen - tPhysik) * 1000.0;
 
         // Kamera hinter der Figur, Kollision mit Waenden
         Vector3 fp = FigurPos();
@@ -1109,12 +1248,44 @@ int main(int argc, char **argv) {
         WeltZeichnen();
         EndMode3D();
         HudZeichnen(GetScreenWidth(), GetScreenHeight());
+        DiagnoseZeichnen();
+        D.zeichnenMs = (GetTime() - tZeichnen) * 1000.0;
         EndDrawing();
+
+        // Frame-Zeit erfassen, Spitzen mit Kontext ins Log
+        float frameMs = GetFrameTime() * 1000.0f;
+        D.verlauf[D.pos] = frameMs;
+        D.pos = (D.pos + 1) % 240;
+        if (frame > 60) {
+            D.alle.push_back(frameMs);
+            if (frameMs > 20.0f) {
+                D.spitzen++;
+                LogZeile("SPITZE %.1f ms (Frame %d, t=%.1fs): Logik %.2f, Physik %.2f, Zeichnen %.2f ms | "
+                         "zerstoert im Frame %d, aktive Bodies %u, Kisten %d, Truemmer %d, Pickups %d, Modus %s",
+                         frameMs, frame, GetTime(), D.logikMs, D.physikMs, D.zeichnenMs, D.zerstoertImFrame,
+                         S.physik.GetNumActiveBodies(JPH::EBodyType::RigidBody), (int)S.kisten.size(),
+                         (int)S.truemmer.size(), (int)S.pickups.size(),
+                         S.modus == Modus::FEST ? "fest" : "Physik");
+            }
+        }
+        D.zerstoertImFrame = 0;
 
         if (demoFrames && frame == demoFrames) {
             TakeScreenshot(demoDatei);
             break;
         }
+    }
+
+    // Statistik ins Log
+    if (!D.alle.empty()) {
+        std::vector<float> v = D.alle;
+        std::sort(v.begin(), v.end());
+        double summe = 0;
+        for (float f : v) summe += f;
+        LogZeile("STATISTIK: %d Frames, Schnitt %.2f ms (%.0f FPS), Median %.2f, 99%% %.2f, Max %.2f ms, "
+                 "Spitzen > 20 ms: %d, Kisten zerstoert: %d",
+                 (int)v.size(), summe / v.size(), 1000.0 * v.size() / summe, v[v.size() / 2],
+                 v[(size_t)(v.size() * 0.99)], v.back(), D.spitzen, S.kistenZerstoert);
     }
 
     // Aufraeumen
@@ -1127,5 +1298,6 @@ int main(int argc, char **argv) {
     JPH::Factory::sInstance = nullptr;
     CloseAudioDevice();
     CloseWindow();
+    if (D.log) fclose(D.log);
     return 0;
 }
