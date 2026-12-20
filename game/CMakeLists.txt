@@ -39,6 +39,16 @@ FetchContent_MakeAvailable(JoltPhysics)
 # --- Spiel ------------------------------------------------------------------
 add_executable(crated src/main.cpp)
 target_link_libraries(crated PRIVATE raylib Jolt)
+if(WIN32)
+    set_target_properties(crated PROPERTIES WIN32_EXECUTABLE ON)   # kein Konsolenfenster
+    if(MSVC)
+        target_link_options(crated PRIVATE /ENTRY:mainCRTStartup)
+    endif()
+endif()
+if(MINGW)
+    # alles statisch: die exe laeuft ohne zusaetzliche DLLs
+    target_link_options(crated PRIVATE -static -static-libgcc -static-libstdc++)
+endif()
 if(MSVC)
     target_compile_options(crated PRIVATE /W3 /utf-8)
 else()
