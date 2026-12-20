@@ -52,13 +52,17 @@ def flaeche(name, groesse, ort, rot, farbe):
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     farbe = argv[argv.index("--farbe") + 1] if "--farbe" in argv else "klassik"
+    # Fuer Stapel: gerade Kiste ohne Trapez-Verzerrung (sonst klaffen Fugen)
+    if "--trapez" not in argv:
+        ps2.KISTE_OBEN_BREITER = 0.0
+    wackeln = 1.0 if "--wackeln" in argv else 0.0
     for ob in list(bpy.data.objects):
         bpy.data.objects.remove(ob, do_unlink=True)
     rnd = random.Random(7)
 
     kiste = mesh_objekt(f"kiste_{farbe}")
     kiste.hide_render = True
-    B = ps2.KISTE_BREITE * 1.04
+    B = ps2.KISTE_BREITE * 1.02
     H = ps2.KISTE_BREITE * ps2.KISTE_STAUCHUNG
 
     # Kistenwand 8 x 5, sauber gestapelt, minimal verrutscht; eine Luecke unten
@@ -66,11 +70,11 @@ def main():
         for iz in range(5):
             if (ix, iz) in ((3, 0),):
                 continue
-            x = (ix - 3.5) * B + rnd.uniform(-0.03, 0.03)
+            x = (ix - 3.5) * B + rnd.uniform(-0.03, 0.03) * wackeln
             # Kiste ueber der Luecke sackt gerade nach
             fall = -0.3 if (ix, iz) == (3, 1) else 0.0
-            instanz(kiste, (x, 3.0 + rnd.uniform(-0.04, 0.04), iz * H + fall),
-                    (0, 0, math.radians(rnd.uniform(-2.5, 2.5))))
+            instanz(kiste, (x, 3.0 + rnd.uniform(-0.04, 0.04) * wackeln, iz * H + fall),
+                    (0, 0, math.radians(rnd.uniform(-2.5, 2.5) * wackeln)))
     # lockerer Haufen rechts
     for (x, y, z, g) in ((5.6, 1.2, 0, 12), (6.6, 0.9, 0, -8), (6.1, 1.0, H, 25),
                          (5.2, -0.3, 0, -20)):
@@ -102,9 +106,9 @@ def main():
     sc = bpy.context.scene
     cam = bpy.data.objects.new(ps2.PREFIX + "Kamera", bpy.data.cameras.new("Kamera"))
     sc.collection.objects.link(cam)
-    cam.location = (-0.6, -7.8, 2.2)
-    cam.rotation_euler = (math.radians(84), 0, 0)
-    cam.data.lens = 24
+    cam.location = (-0.6, -13.0, 2.6)
+    cam.rotation_euler = (math.radians(86), 0, 0)
+    cam.data.lens = 40
     sc.camera = cam
     sonne = bpy.data.objects.new("Sonne", bpy.data.lights.new("Sonne", 'SUN'))
     sonne.data.energy = 4.5
