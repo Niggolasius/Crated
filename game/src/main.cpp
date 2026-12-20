@@ -31,6 +31,7 @@
 #include <cstdarg>
 #include <ctime>
 #include <thread>
+#include <string>
 #include <vector>
 
 // ---------------------------------------------------------------------------
@@ -323,6 +324,10 @@ struct Spiel {
     float comboTimer = 0.0f;
     int kistenZerstoert = 0;
     float kameraWackeln = 0.0f;
+    // Statistik (Autotest)
+    int schlaege = 0, schlaegeTreffer = 0, schuesse = 0, schuesseTreffer = 0;
+    int pickupsGespawnt = 0, pickupsGesammelt = 0;
+    float zielhilfe = -1.0f;  // Distanz der Zielhilfe-Kiste beim letzten Schlag (-1 = keine)
     float hitstop = 0.0f;     // kurzer Stillstand beim Treffer (Wucht)
     float alpha = 1.0f;       // Interpolation zwischen Physikschritten
 
@@ -343,6 +348,8 @@ struct Diagnose {
     std::vector<float> alle;   // Frame-Zeiten fuer die Statistik am Ende
 };
 static Diagnose D;
+static void LogZeile(const char *fmt, ...);
+static const char *quelle = "?";   // wer hat die Kiste zerstoert (fuers Log)
 
 // Modelle
 static Modell M_KISTE, M_BODEN, M_BODEN_WARN, M_WAND, M_SAEULE, M_FIGUR, M_HAMMER,
@@ -473,6 +480,9 @@ static void LevelAufbauen() {
 static void PickupsSpawnen(Vector3 pos, Vector3 schubRichtung) {
     int anzahl = 4 + rand() % 4;
     bool gold = Zufall(0, 1) < 0.15f;
+    LogZeile("[CRATED] t=%.2f BRUCH quelle=%s pos=(%.1f %.1f %.1f) truemmer=14 silber=%d gold=%d modus=%s",
+             GetTime(), quelle, pos.x, pos.y, pos.z, anzahl, gold ? 1 : 0,
+             S.modus == Modus::FEST ? "fest" : "physik");
     for (int i = 0; i < anzahl + (gold ? 1 : 0); i++) {
         Pickup p;
         p.gold = gold && i == anzahl;
@@ -482,6 +492,7 @@ static void PickupsSpawnen(Vector3 pos, Vector3 schubRichtung) {
         p.vel = {cosf(w) * v + schubRichtung.x * 1.5f, Zufall(5.0f, 8.0f), sinf(w) * v + schubRichtung.z * 1.5f};
         p.drehung = Zufall(0, 2 * PI);
         S.pickups.push_back(p);
+        S.pickupsGespawnt++;
     }
 }
 
@@ -618,9 +629,11 @@ static void FigurAktualisieren(float dt, const Eingabe &in) {
     if (in.schlagen && S.hammerT < 0.0f) {
         S.hammerT = 0.0f;
         S.hammerTraf = false;
+        S.zielhilfe = -1.0f;
         // Zielhilfe: zur naechsten Kiste vor der Figur drehen (wie ein Schlag "einrastet")
         Vector3 fp = FigurPos();
-        float basisGier = Vector3Length(wunsch) > 0.1f ? atan2f(wunsch.x, wunsch.z) : S.figurGier;
+        // Richtung: Laufrichtung, sonst Blickrichtung der Kamera
+        float basisGier = Vector3Length(wunsch) > 0.1f ? atan2f(wunsch.x, wunsch.z) : S.blickGier;
         float beste = 1e9f;
         for (const Kiste &k : S.kisten) {
             if (!k.aktiv || k.pos.y > fp.y + 2.2f) continue;
@@ -630,7 +643,7 @@ static void FigurAktualisieren(float dt, const Eingabe &in) {
             float winkel = fabsf(remainderf(atan2f(d.x, d.z) - basisGier, 2 * PI));
             if (winkel > 1.2f) continue;
             float wertung = dist + winkel;
-            if (wertung < beste) { beste = wertung; S.figurGier = atan2f(d.x, d.z); }
+            if (wertung < beste) { beste = wertung; S.figurGier = atan2f(d.x, d.z); S.zielhilfe = dist; }
         }
         S.sSchwung.Spielen(Zufall(0.9f, 1.1f), 0.5f);
     }
@@ -643,19 +656,46 @@ static void FigurAktualisieren(float dt, const Eingabe &in) {
             Vector3 treffpunkt = Vector3Add(fp, Vector3Add(Vector3Scale(vorF, 0.95f), {0, 0.7f, 0}));
             // die (hoechstens 3) naechsten Kisten im Schlagbereich vor der Figur
             std::vector<std::pair<float, int>> kandidaten;
+            // Trefferkegel vor der Figur statt Kugel: robust, auch wenn Physik-Kisten
+            // beim Anlaufen ein Stueck weggeschoben wurden
             for (int i = 0; i < (int)S.kisten.size(); i++) {
                 const Kiste &k = S.kisten[i];
-                if (!k.aktiv) continue;
-                float d = Vector3Distance(k.pos, treffpunkt);
-                if (d < 1.4f) kandidaten.push_back({d, i});
+                if (!k.aktiv || k.pos.y > fp.y + 2.2f || k.pos.y < fp.y - 1.0f) continue;
+                Vector3 d = {k.pos.x - fp.x, 0, k.pos.z - fp.z};
+                float dist = Vector3Length(d);
+                if (dist > 2.1f) continue;
+                float winkel = dist > 0.01f ? acosf(Clamp(Vector3DotProduct(Vector3Scale(d, 1.0f / dist), vorF), -1, 1)) : 0;
+                if (winkel > 1.0f && dist > 0.9f) continue;
+                kandidaten.push_back({dist + fabsf(k.pos.y - (fp.y + 0.45f)) * 0.5f, i});
             }
             std::sort(kandidaten.begin(), kandidaten.end());
             int getroffen = 0;
+            float naechsteDist = -1, naechsterWinkel = -1;
+            int naechste = -1;
+            {   // naechste Kiste ueberhaupt (auch ausserhalb des Kegels) fuers Log
+                float b = 1e9f;
+                for (int i = 0; i < (int)S.kisten.size(); i++) {
+                    const Kiste &k = S.kisten[i];
+                    if (!k.aktiv) continue;
+                    Vector3 d = {k.pos.x - fp.x, 0, k.pos.z - fp.z};
+                    float dist = Vector3Length(d);
+                    if (dist < b) {
+                        b = dist; naechste = i; naechsteDist = dist;
+                        naechsterWinkel = dist > 0.01f ? acosf(Clamp(Vector3DotProduct(Vector3Scale(d, 1.0f / dist), vorF), -1, 1)) * RAD2DEG : 0;
+                    }
+                }
+            }
+            quelle = "Hammer";
             for (auto &kd : kandidaten) {
                 if (getroffen >= 3) break;
                 KisteZerstoeren(kd.second, vorF);
                 getroffen++;
             }
+            LogZeile("[CRATED] t=%.2f SCHLAG treffer=%d kandidaten=%d naechste_kiste=%d dist=%.2f winkel=%.0fGrad "
+                     "kegel=2.1m/57Grad max=3 zielhilfe=%s%.2f dauer=0.32s hitstop=%s modus=%s",
+                     GetTime(), getroffen, (int)kandidaten.size(), naechste, naechsteDist, naechsterWinkel,
+                     S.zielhilfe >= 0 ? "ja/" : "nein", S.zielhilfe >= 0 ? S.zielhilfe : 0.0f,
+                     getroffen ? "0.05s" : "nein", S.modus == Modus::FEST ? "fest" : "physik");
             if (S.modus == Modus::PHYSIK) {   // Druckwelle schubst Nachbarn
                 JPH::BodyInterface &bi = S.physik.GetBodyInterface();
                 for (Kiste &k : S.kisten) {
@@ -667,6 +707,8 @@ static void FigurAktualisieren(float dt, const Eingabe &in) {
                     }
                 }
             }
+            S.schlaege++;
+            if (getroffen) S.schlaegeTreffer++;
             if (getroffen) {
                 S.kameraWackeln = std::max(S.kameraWackeln, 0.18f);
                 S.hitstop = 0.05f;
@@ -695,6 +737,7 @@ static void FigurAktualisieren(float dt, const Eingabe &in) {
             zielPunkt = Vector3Add(kamPos, Vector3Scale(kamVor, 80.0f * treffer.mFraction));
         Vector3 dir = Vector3Normalize(Vector3Subtract(zielPunkt, muendung));
         S.projektile.push_back({muendung, dir, 2.5f});
+        S.schuesse++;
         S.blitze.push_back({muendung, 0.0f, 0.06f, 0.25f, Color{140, 255, 110, 255}});
         S.sSchuss.Spielen(Zufall(0.95f, 1.05f), 0.45f);
     }
@@ -743,7 +786,7 @@ static void KistenPhysikLesen() {
         bi.GetPositionAndRotation(k.body, p, q);
         k.pos = {(float)p.GetX(), (float)p.GetY(), (float)p.GetZ()};
         k.rot = {q.GetX(), q.GetY(), q.GetZ(), q.GetW()};
-        if (k.pos.y < -10.0f) KisteZerstoeren((int)(&k - S.kisten.data()), {0, 0, 0});
+        if (k.pos.y < -10.0f) { quelle = "Absturz"; KisteZerstoeren((int)(&k - S.kisten.data()), {0, 0, 0}); }
     }
 }
 
@@ -785,6 +828,7 @@ static void EffekteAktualisieren(float dt) {
                 if (p.gold) { S.gold++; S.goldPop = 1.0f; }
                 else { S.silber++; S.silberPop = 1.0f; }
                 S.combo++;
+                S.pickupsGesammelt++;
                 S.comboTimer = 0.7f;
                 float pitch = std::min(1.0f + 0.035f * S.combo, 2.2f) * (p.gold ? 0.8f : 1.0f);
                 S.sPling.Spielen(pitch, p.gold ? 0.9f : 0.55f);
@@ -815,7 +859,7 @@ static void EffekteAktualisieren(float dt) {
         if (S.physik.GetNarrowPhaseQuery().CastRay(strahl, treffer)) {
             Vector3 punkt = Vector3Add(pr.pos, Vector3Scale(pr.dir, schritt * treffer.mFraction));
             int k = KisteVonBody(treffer.mBodyID);
-            if (k >= 0) KisteZerstoeren(k, pr.dir);
+            if (k >= 0) { quelle = "Blaster"; KisteZerstoeren(k, pr.dir); S.schuesseTreffer++; }
             S.blitze.push_back({punkt, 0.0f, 0.12f, 0.45f, Color{160, 255, 120, 255}});
             pr.leben = -1.0f;
             continue;
@@ -1025,6 +1069,163 @@ static void DiagnoseZeichnen() {
              D.spitzen ? ORANGE : RAYWHITE);
 }
 
+
+// ---------------------------------------------------------------------------
+// Autotest: ein Bot spielt beide Kistenmodi, misst und schreibt einen Bericht
+// ---------------------------------------------------------------------------
+struct Bot {
+    bool an = false;
+    int phase = 0;              // 0 = fest, 1 = Physik
+    float phaseZeit = 0.0f;
+    float phaseDauer = 75.0f;
+    int ziel = -1, zielNr = 0;
+    bool fern = false;
+    float zielZeit = 0.0f, besteDist = 1e9f, fortschritt = 0.0f;
+    std::vector<int> sperre;
+    int haenger = 0, screenshots = 0;
+    std::string schuss;         // angeforderter Screenshot (Dateiname)
+    FILE *bericht = nullptr;
+    // Messwerte je Phase
+    double logikSumme = 0, logikMax = 0, physikSumme = 0, physikMax = 0;
+    int frames = 0, maxAktiv = 0, maxTruemmer = 0, maxPickups = 0;
+    int pickupsLiegen = 0, pickupsDraussen = 0, kistenDraussen = 0, figurDraussen = 0;
+    int startZerstoert = 0;
+    bool liegenGemeldet = false, draussenGemeldet = false;
+};
+static Bot B;
+
+static void BotScreenshot(const char *name) {
+    if (B.screenshots >= 10) return;
+    B.screenshots++;
+    B.schuss = TextFormat("autotest_%02d_%s.png", B.screenshots, name);
+}
+
+static void BotPhaseStarten() {
+    S.modus = B.phase == 0 ? Modus::FEST : Modus::PHYSIK;
+    LevelAufbauen();
+    S.figur->SetPosition(JPH::RVec3(0, 0.1f, 10.0f));
+    S.figur->SetLinearVelocity(JPH::Vec3::sZero());
+    S.schlaege = S.schlaegeTreffer = S.schuesse = S.schuesseTreffer = 0;
+    S.pickupsGespawnt = S.pickupsGesammelt = 0;
+    B.phaseZeit = 0;
+    B.ziel = -1;
+    B.sperre.clear();
+    B.haenger = 0;
+    B.logikSumme = B.logikMax = B.physikSumme = B.physikMax = 0;
+    B.frames = B.maxAktiv = B.maxTruemmer = B.maxPickups = 0;
+    B.pickupsLiegen = B.pickupsDraussen = B.kistenDraussen = B.figurDraussen = 0;
+    B.liegenGemeldet = B.draussenGemeldet = false;
+    B.startZerstoert = S.kistenZerstoert;
+}
+
+static void BotPhaseBericht() {
+    FILE *f = B.bericht;
+    if (!f) return;
+    int aktiv = 0;
+    for (const Kiste &k : S.kisten) aktiv += k.aktiv;
+    fprintf(f, "\n=== Phase: Kisten %s (%.0f s Spielzeit) ===\n", B.phase == 0 ? "FEST" : "PHYSIK", B.phaseZeit);
+    fprintf(f, "Kisten zerstoert: %d (uebrig %d)\n", S.kistenZerstoert - B.startZerstoert, aktiv);
+    fprintf(f, "Nahkampf: %d Schlaege, %d mit Treffer (%.0f %%)\n", S.schlaege, S.schlaegeTreffer,
+            S.schlaege ? 100.0 * S.schlaegeTreffer / S.schlaege : 0.0);
+    fprintf(f, "Fernkampf: %d Schuesse, %d Kistentreffer (%.0f %%)\n", S.schuesse, S.schuesseTreffer,
+            S.schuesse ? 100.0 * S.schuesseTreffer / S.schuesse : 0.0);
+    fprintf(f, "Pickups: %d gespawnt, %d eingesammelt, %d noch unterwegs\n", S.pickupsGespawnt,
+            S.pickupsGesammelt, (int)S.pickups.size());
+    fprintf(f, "Auffaellig: Pickups >10 s liegengeblieben %d, Pickups ausserhalb %d, Kisten ausserhalb %d, "
+               "Figur ausserhalb %d, Bot festgesteckt %d\n",
+            B.pickupsLiegen, B.pickupsDraussen, B.kistenDraussen, B.figurDraussen, B.haenger);
+    fprintf(f, "CPU je Frame: Logik Schnitt %.3f / Max %.2f ms, Physik Schnitt %.3f / Max %.2f ms\n",
+            B.logikSumme / std::max(1, B.frames), B.logikMax, B.physikSumme / std::max(1, B.frames), B.physikMax);
+    fprintf(f, "Spitzenwerte: aktive Bodies %d, Truemmer %d, Pickups %d\n", B.maxAktiv, B.maxTruemmer, B.maxPickups);
+    fflush(f);
+}
+
+static void BotSteuern(Eingabe &in, float dt) {
+    B.phaseZeit += dt;
+    B.zielZeit += dt;
+    Vector3 fp = FigurPos();
+
+    // Ziel waehlen: naechste erreichbare Kiste (unterste Lage)
+    if (B.ziel < 0 || !S.kisten[B.ziel].aktiv) {
+        if (B.ziel >= 0) B.zielNr++;
+        B.ziel = -1;
+        float beste = 1e9f;
+        for (int i = 0; i < (int)S.kisten.size(); i++) {
+            const Kiste &k = S.kisten[i];
+            if (!k.aktiv || k.pos.y > 1.3f) continue;
+            if (std::find(B.sperre.begin(), B.sperre.end(), i) != B.sperre.end()) continue;
+            float d = Vector3Distance({k.pos.x, 0, k.pos.z}, {fp.x, 0, fp.z});
+            if (d < beste) { beste = d; B.ziel = i; }
+        }
+        B.fern = (B.zielNr % 3) == 2;
+        B.zielZeit = 0;
+        B.besteDist = 1e9f;
+        B.fortschritt = 0;
+        if (B.ziel < 0) return;
+    }
+    const Kiste &k = S.kisten[B.ziel];
+    Vector3 d = {k.pos.x - fp.x, 0, k.pos.z - fp.z};
+    float dist = Vector3Length(d);
+    if (dist < B.besteDist - 0.25f) { B.besteDist = dist; B.fortschritt = 0; }
+    B.fortschritt += dt;
+
+    if (!B.fern) {
+        S.blickGier = atan2f(d.x, d.z);
+        S.blickNick = 0.3f;
+        if (dist > 1.45f) in.bewegung.y = 1;
+        else if (S.hammerT < 0.0f) in.schlagen = true;
+    } else {
+        Vector3 schulter = Vector3Add(fp, {0, 1.7f, 0});
+        Vector3 rechts = {-cosf(S.blickGier), 0, sinf(S.blickGier)};
+        schulter = Vector3Add(schulter, Vector3Scale(rechts, -0.6f));
+        Vector3 z = Vector3Subtract(k.pos, schulter);
+        S.blickGier = atan2f(z.x, z.z);
+        S.blickNick = atan2f(-z.y, sqrtf(z.x * z.x + z.z * z.z));
+        if (dist > 7.0f) in.bewegung.y = 1;
+        else if (dist < 3.5f) in.bewegung.y = -1;
+        else in.schiessen = true;
+        B.fortschritt = std::min(B.fortschritt, B.zielZeit < 4.0f ? 0.0f : B.fortschritt);
+    }
+
+    if (B.fortschritt > 4.0f || B.zielZeit > 8.0f) {   // kommt nicht weiter
+        B.haenger++;
+        if (B.haenger <= 3) BotScreenshot(TextFormat("haenger_%s", B.phase == 0 ? "fest" : "physik"));
+        if (B.bericht)
+            fprintf(B.bericht, "Haenger: Ziel-Kiste %d bei (%.1f, %.1f, %.1f), Figur bei (%.1f, %.1f, %.1f), %s\n",
+                    B.ziel, k.pos.x, k.pos.y, k.pos.z, fp.x, fp.y, fp.z, B.fern ? "Fernkampf" : "Nahkampf");
+        B.sperre.push_back(B.ziel);
+        B.ziel = -1;
+    }
+}
+
+static void BotMessen() {
+    B.frames++;
+    B.logikSumme += D.logikMs;
+    B.logikMax = std::max(B.logikMax, D.logikMs);
+    B.physikSumme += D.physikMs;
+    B.physikMax = std::max(B.physikMax, D.physikMs);
+    B.maxAktiv = std::max(B.maxAktiv, (int)S.physik.GetNumActiveBodies(JPH::EBodyType::RigidBody));
+    B.maxTruemmer = std::max(B.maxTruemmer, (int)S.truemmer.size());
+    B.maxPickups = std::max(B.maxPickups, (int)S.pickups.size());
+    if (B.frames % 60 != 0) return;   // einmal pro Sekunde pruefen
+    int liegen = 0, draussenP = 0, draussenK = 0;
+    auto draussen = [](Vector3 p) {
+        return fabsf(p.x) > RAUM_X + 0.5f || fabsf(p.z) > RAUM_Z + 0.5f || p.y < -0.5f;
+    };
+    for (const Pickup &p : S.pickups) {
+        if (p.alter > 10.0f && !p.magnet) liegen++;
+        if (draussen(p.pos)) draussenP++;
+    }
+    for (const Kiste &k : S.kisten)
+        if (k.aktiv && draussen(k.pos)) draussenK++;
+    B.pickupsLiegen = std::max(B.pickupsLiegen, liegen);
+    B.pickupsDraussen = std::max(B.pickupsDraussen, draussenP);
+    B.kistenDraussen = std::max(B.kistenDraussen, draussenK);
+    if (draussen(FigurPos())) B.figurDraussen++;
+    if (liegen > 0 && !B.liegenGemeldet) { B.liegenGemeldet = true; BotScreenshot("pickups_liegen"); }
+    if ((draussenK || draussenP) && !B.draussenGemeldet) { B.draussenGemeldet = true; BotScreenshot("ausserhalb"); }
+}
+
 // ---------------------------------------------------------------------------
 // Hauptprogramm
 // ---------------------------------------------------------------------------
@@ -1040,6 +1241,8 @@ int main(int argc, char **argv) {
         }
         if (!strcmp(argv[i], "--physik")) demoPhysik = true;
         if (!strcmp(argv[i], "--schnell")) demoSchnell = true;
+        if (!strcmp(argv[i], "--autotest")) { B.an = true; demoFrames = 1 << 30; }
+        if (!strcmp(argv[i], "--dauer") && i + 1 < argc) B.phaseDauer = (float)atof(argv[i + 1]);
     }
 
     {
@@ -1056,8 +1259,8 @@ int main(int argc, char **argv) {
     if (!demoFrames) {
         DisableCursor();
         // Bildrate begrenzen (falls der Treiber VSync ignoriert): Monitor-Hz
-        int hz = GetMonitorRefreshRate(GetCurrentMonitor());
-        SetTargetFPS(hz >= 30 ? hz : 144);
+        // Kein festes FPS-Limit vorab: greift VSync, taktet der Monitor sauber.
+        // Ob VSync wirklich aktiv ist, wird in den ersten Frames gemessen (s. Schleife).
     }
     ChangeDirectory(GetApplicationDirectory());
 
@@ -1134,7 +1337,11 @@ int main(int argc, char **argv) {
     StatischeBox({RAUM_X + 0.5f, WAND_H * 0.5f, 0}, {0.5f, WAND_H, RAUM_Z + 1});
 
     if (demoPhysik) S.modus = Modus::PHYSIK;
-    if (demoFrames) D.overlay = true;
+    if (demoFrames && !B.an) D.overlay = true;
+    if (B.an) {
+        B.bericht = fopen("crated_autotest.txt", "w");
+        if (B.bericht) fprintf(B.bericht, "Crated Autotest (Bot spielt je %.0f s pro Kistenmodus)\n", B.phaseDauer);
+    }
     LevelAufbauen();
     FigurErzeugen({0, 0.1f, 10.0f});
     S.blickGier = PI;   // Blick zur Kistenwand (-Z)
@@ -1145,6 +1352,7 @@ int main(int argc, char **argv) {
     kamera.fovy = 60.0f;
     kamera.projection = CAMERA_PERSPECTIVE;
 
+    if (B.an) BotPhaseStarten();
     float akku = 0.0f;
     const float SCHRITT = 1.0f / 60.0f;
     int frame = 0;
@@ -1172,6 +1380,10 @@ int main(int argc, char **argv) {
             Vector2 md = GetMouseDelta();
             S.blickGier -= md.x * 0.0025f;
             S.blickNick = Clamp(S.blickNick + md.y * 0.0025f, -0.6f, 1.2f);
+        } else if (B.an) {
+            in = Eingabe{};
+            merkSchlag = merkSprung = false;
+            BotSteuern(in, dt);
         } else {
             // Demo: zur Wand laufen, schlagen, schiessen
             if ((demoSchnell ? frame * 0.4f : frame) < 95) in.bewegung.y = 1;
@@ -1242,6 +1454,8 @@ int main(int argc, char **argv) {
         SetShaderValue(G.instanz, G.locKameraI, &kamera.position, SHADER_UNIFORM_VEC3);
         SetShaderValue(G.einzeln, G.locKameraE, &kamera.position, SHADER_UNIFORM_VEC3);
 
+        bool zeichnen = !B.an || frame % 4 == 0 || !B.schuss.empty();
+        if (zeichnen) {
         BeginDrawing();
         ClearBackground(Color{48, 60, 100, 255});
         BeginMode3D(kamera);
@@ -1251,6 +1465,19 @@ int main(int argc, char **argv) {
         DiagnoseZeichnen();
         D.zeichnenMs = (GetTime() - tZeichnen) * 1000.0;
         EndDrawing();
+        }
+        if (B.an) {
+            if (zeichnen && !B.schuss.empty()) { TakeScreenshot(B.schuss.c_str()); B.schuss.clear(); }
+            BotMessen();
+            if (B.phase < 2 && fabsf(B.phaseZeit - B.phaseDauer * 0.5f) < 0.009f)
+                BotScreenshot(B.phase == 0 ? "mitte_fest" : "mitte_physik");
+            if (B.phaseZeit >= B.phaseDauer) {
+                BotPhaseBericht();
+                B.phase++;
+                if (B.phase >= 2) break;
+                BotPhaseStarten();
+            }
+        }
 
         // Frame-Zeit erfassen, Spitzen mit Kontext ins Log
         float frameMs = GetFrameTime() * 1000.0f;
@@ -1269,6 +1496,23 @@ int main(int argc, char **argv) {
             }
         }
         D.zerstoertImFrame = 0;
+
+        // VSync-Pruefung: Frames 30..150 messen. Laeuft das Spiel deutlich schneller als
+        // der Monitor, ignoriert der Treiber VSync -> dann per SetTargetFPS begrenzen.
+        if (!demoFrames && frame >= 30 && frame <= 150) {
+            static double summe = 0;
+            summe += GetFrameTime();
+            if (frame == 150) {
+                int hz = GetMonitorRefreshRate(GetCurrentMonitor());
+                if (hz < 30) hz = 144;
+                double schnitt = summe / 121.0;
+                bool vsyncAktiv = schnitt > 0.85 / hz;
+                if (!vsyncAktiv) SetTargetFPS(hz);
+                LogZeile("[CRATED] Monitor %d Hz, gemessen %.3f ms/Frame -> VSync %s%s", hz, schnitt * 1000.0,
+                         vsyncAktiv ? "aktiv, kein FPS-Limit" : "wird ignoriert, FPS-Limit ",
+                         vsyncAktiv ? "" : TextFormat("%d", hz));
+            }
+        }
 
         if (demoFrames && frame == demoFrames) {
             TakeScreenshot(demoDatei);
